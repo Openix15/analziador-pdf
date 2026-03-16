@@ -68,25 +68,25 @@ export const AiProgressControls: React.FC<Props> = ({
           {typeof percent === 'number' && <span>{percent}%</span>}
         </div>
         <div className="flex items-center gap-2">
-          <Button size="sm" variant="destructive" onClick={onStop} disabled={!isAnalyzing}>
+          <Button size="xs" variant="destructive" onClick={onStop} disabled={!isAnalyzing}>
             <Square className="h-4 w-4 mr-1" />
             Parar
           </Button>
           {canShowResume && (
-            <Button size="sm" variant="secondary" onClick={onResume} disabled={isAnalyzing}>
+            <Button size="xs" variant="secondary" onClick={onResume} disabled={isAnalyzing}>
               <Play className="h-4 w-4 mr-1" />
               Continuar
             </Button>
           )}
-          <Button size="sm" variant="outline" onClick={onRestart} disabled={!canRestart}>
+          <Button size="xs" variant="outline" onClick={onRestart} disabled={!canRestart}>
             <RotateCcw className="h-4 w-4 mr-1" />
             Reiniciar
           </Button>
-          <Button size="sm" variant="destructive" onClick={onCancel} disabled={aiAnalysisState === 'completed'}>
+          <Button size="xs" variant="destructive" onClick={onCancel} disabled={aiAnalysisState === 'completed'}>
             <Trash2 className="h-4 w-4 mr-1" />
             Cancelar
           </Button>
-          <Button size="sm" variant="outline" onClick={onViewDetail} disabled={!canViewDetail}>
+          <Button size="xs" variant="outline" onClick={onViewDetail} disabled={!canViewDetail}>
             Ver detalle
           </Button>
         </div>

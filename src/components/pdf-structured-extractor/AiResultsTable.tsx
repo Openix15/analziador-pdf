@@ -384,7 +384,7 @@ export const AiResultsTable: React.FC<Props> = ({
             {dateFilterPresentation === 'popover' && (
               <Popover>
                 <PopoverTrigger asChild>
-                  <Button variant="outline" size="sm" type="button">
+                  <Button variant="outline" size="xs" type="button">
                     Filtro por fecha
                     {selectedDatesCount > 0 && (
                       <Badge variant="secondary" className="ml-2 text-[10px]">
@@ -431,7 +431,7 @@ export const AiResultsTable: React.FC<Props> = ({
                       </div>
                     )}
                     <div className="flex items-center justify-end">
-                      <Button type="button" variant="outline" size="sm" onClick={onClearFilters} disabled={!hasActiveFilters}>
+                      <Button type="button" variant="outline" size="xs" onClick={onClearFilters} disabled={!hasActiveFilters}>
                         Limpiar filtros
                       </Button>
                     </div>
@@ -442,7 +442,7 @@ export const AiResultsTable: React.FC<Props> = ({
             {showCsvExport && (
               <Button
                 variant="outline"
-                size="sm"
+                size="xs"
                 onClick={onDownloadCsv}
                 disabled={aiHeaders.length === 0 || aiRows.length === 0}
               >
@@ -559,8 +559,8 @@ export const AiResultsTable: React.FC<Props> = ({
                   </div>
                   <Button
                     type="button"
+                    size="xs"
                     variant="outline"
-                    size="sm"
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => {
                       onClearFilters();

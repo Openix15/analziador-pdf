@@ -1,8 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Loader2 } from 'lucide-react';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -19,6 +21,7 @@ import { AiAnalysisResumeBanner } from '@/components/pdf-structured-extractor/Ai
 import { AiHeaderCandidateEditor } from '@/components/pdf-structured-extractor/AiHeaderCandidateEditor';
 import { AiProgressControls } from '@/components/pdf-structured-extractor/AiProgressControls';
 import { AiResultsTable } from '@/components/pdf-structured-extractor/AiResultsTable';
+import { ExtractorStepIndicator } from '@/components/pdf-structured-extractor/ExtractorStepIndicator';
 import {
   AdvancedAiSettingsDialog,
   AiVerificationHeaderBar,
@@ -26,12 +29,14 @@ import {
 import { PdfLocalControls } from '@/components/pdf-structured-extractor/PdfLocalControls';
 import { useAiPdfVerification } from '@/hooks/useAiPdfVerification';
 import { useLocalPdfAnalysis } from '@/hooks/useLocalPdfAnalysis';
+import { loadPdfJs } from '@/lib/pdfStructuredExtractorUtils';
 import { getFileFingerprint, loadValidatorState, normalizeValidatorState, removeValidatorState } from '@/lib/ai-analysis-persistence/storage';
-import { showSuccess } from '@/utils/toast';
+import { dismissToast, showError, showLoading, showSuccess } from '@/utils/toast';
 
 const ADVANCED_AI_SETTINGS_STORAGE_KEY = 'pdf-structured-extractor:advanced-ai-settings:v1';
 
 const PdfStructuredExtractor: React.FC = () => {
+  const navigate = useNavigate();
   const [headers, setHeaders] = useState<string[]>([]);
   const [rows, setRows] = useState<string[][]>([]);
   const [fileName, setFileName] = useState<string>('');
@@ -40,7 +45,14 @@ const PdfStructuredExtractor: React.FC = () => {
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
   const [showAdvancedSettings, setShowAdvancedSettings] = useState<boolean>(false);
   const [showValidatorModal, setShowValidatorModal] = useState<boolean>(false);
+  const [showCompletionModal, setShowCompletionModal] = useState<boolean>(false);
   const [validatorProgress, setValidatorProgress] = useState<{ validated: number; total: number } | null>(null);
+  const [pdfMeta, setPdfMeta] = useState<{ pages: number | null; hasText: boolean | null; isChecking?: boolean } | null>(null);
+  const [hasDownloaded, setHasDownloaded] = useState(false);
+  const localToastIdRef = useRef<string | number | null>(null);
+  const aiToastIdRef = useRef<string | number | null>(null);
+  const prevAiAnalysisStateRef = useRef<typeof ai.aiAnalysisState>('idle');
+  const lastCompletionKeyRef = useRef<string | null>(null);
 
   const pdfScrollRef = useRef<HTMLDivElement | null>(null);
   const aiScrollRef = useRef<HTMLDivElement | null>(null);
@@ -77,6 +89,48 @@ const PdfStructuredExtractor: React.FC = () => {
     };
   }, [pdfUrl]);
 
+  useEffect(() => {
+    if (isProcessing) {
+      if (!localToastIdRef.current) {
+        localToastIdRef.current = showLoading('Procesando PDF (extracción local)...');
+      }
+      return;
+    }
+    if (localToastIdRef.current) {
+      dismissToast(localToastIdRef.current);
+      localToastIdRef.current = null;
+    }
+  }, [isProcessing]);
+
+  useEffect(() => {
+    if (ai.isAnalyzing) {
+      if (!aiToastIdRef.current) {
+        aiToastIdRef.current = showLoading('Procesando con IA...');
+      }
+      return;
+    }
+    if (aiToastIdRef.current) {
+      dismissToast(aiToastIdRef.current);
+      aiToastIdRef.current = null;
+    }
+  }, [ai.isAnalyzing]);
+
+  useEffect(() => {
+    const prev = prevAiAnalysisStateRef.current;
+    prevAiAnalysisStateRef.current = ai.aiAnalysisState;
+    if (ai.aiAnalysisState !== 'completed') return;
+    if (prev === 'completed') return;
+    if (ai.aiRows.length === 0 || ai.aiHeaders.length === 0) return;
+    const completionKey =
+      (typeof ai.currentAiLogId === 'string' && ai.currentAiLogId.trim().length > 0 ? ai.currentAiLogId : null) ||
+      (selectedFile ? `${selectedFile.name}-${selectedFile.size}-${selectedFile.lastModified}` : null) ||
+      null;
+    if (!completionKey) return;
+    if (lastCompletionKeyRef.current === completionKey) return;
+    lastCompletionKeyRef.current = completionKey;
+    setShowCompletionModal(true);
+  }, [ai.aiAnalysisState, ai.aiHeaders.length, ai.aiRows.length, ai.currentAiLogId, selectedFile]);
+
   const syncScroll = () => {
     const source = pdfScrollRef.current;
     const target = aiScrollRef.current;
@@ -88,33 +142,65 @@ const PdfStructuredExtractor: React.FC = () => {
   };
 
   const handleFile = async (file: File) => {
-    if (selectedFile) {
-      const prevFingerprint = getFileFingerprint(selectedFile);
-      const nextFingerprint = getFileFingerprint(file);
-      if (
-        prevFingerprint.name !== nextFingerprint.name ||
-        prevFingerprint.size !== nextFingerprint.size ||
-        prevFingerprint.lastModified !== nextFingerprint.lastModified ||
-        prevFingerprint.type !== nextFingerprint.type
-      ) {
-        removeValidatorState(prevFingerprint);
+    try {
+      if (selectedFile) {
+        const prevFingerprint = getFileFingerprint(selectedFile);
+        const nextFingerprint = getFileFingerprint(file);
+        if (
+          prevFingerprint.name !== nextFingerprint.name ||
+          prevFingerprint.size !== nextFingerprint.size ||
+          prevFingerprint.lastModified !== nextFingerprint.lastModified ||
+          prevFingerprint.type !== nextFingerprint.type
+        ) {
+          removeValidatorState(prevFingerprint);
+        }
       }
+      if (pdfUrl) URL.revokeObjectURL(pdfUrl);
+
+      setHeaders([]);
+      setRows([]);
+      setHasDownloaded(false);
+      setFileName(file.name);
+      setSelectedFile(file);
+      setPdfMeta({ pages: null, hasText: null, isChecking: true });
+
+      const url = URL.createObjectURL(file);
+      setPdfUrl(url);
+
+      try {
+        const pdfjsLib = await loadPdfJs();
+        const data = await file.arrayBuffer();
+        const loadingTask = pdfjsLib.getDocument({ data });
+        const pdf = await loadingTask.promise;
+        const pages = typeof pdf?.numPages === 'number' ? pdf.numPages : null;
+        const page = await pdf.getPage(1);
+        const content = await page.getTextContent();
+        const items = Array.isArray((content as { items?: unknown }).items) ? ((content as { items: unknown[] }).items as unknown[]) : [];
+        const sampleText = items
+          .map((it) => (typeof it === 'object' && it && 'str' in it ? String((it as { str?: unknown }).str ?? '') : ''))
+          .join(' ')
+          .trim();
+        const hasText = sampleText.length >= 20;
+        setPdfMeta({ pages, hasText });
+      } catch (e: unknown) {
+        const msg = e instanceof Error ? e.message : 'Error al leer el PDF';
+        setPdfMeta({ pages: null, hasText: null });
+        if (/password|encrypted|protected/i.test(msg)) {
+          showError('PDF protegido. Intenta con otro archivo.');
+        }
+      }
+
+      await ai.handleFileSelected(file);
+      await startLocalAnalysis(file);
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : 'Error desconocido';
+      ai.setVerifyError(msg);
+      showError(msg);
     }
-    if (pdfUrl) URL.revokeObjectURL(pdfUrl);
-
-    setHeaders([]);
-    setRows([]);
-    setFileName(file.name);
-    setSelectedFile(file);
-
-    const url = URL.createObjectURL(file);
-    setPdfUrl(url);
-
-    await ai.handleFileSelected(file);
-    await startLocalAnalysis(file);
   };
 
   const handleDownloadCSV = () => {
+    setHasDownloaded(true);
     const lines = [];
     lines.push(headers.map(h => `"${h.replace(/"/g, '""')}"`).join(','));
     for (const r of rows) {
@@ -130,6 +216,17 @@ const PdfStructuredExtractor: React.FC = () => {
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
+  };
+
+  const handleClearFile = () => {
+    if (pdfUrl) URL.revokeObjectURL(pdfUrl);
+    setPdfUrl(null);
+    setSelectedFile(null);
+    setFileName('');
+    setHeaders([]);
+    setRows([]);
+    setPdfMeta(null);
+    setHasDownloaded(false);
   };
 
   const aiResultsTableProps = {
@@ -154,7 +251,10 @@ const PdfStructuredExtractor: React.FC = () => {
     onPrevPage: () => ai.setCurrentPage(ai.safeCurrentPage - 1),
     onNextPage: () => ai.setCurrentPage(ai.safeCurrentPage + 1),
     dateFilterPresentation: 'popover' as const,
-    onDownloadCsv: ai.handleDownloadAiCSV,
+    onDownloadCsv: () => {
+      setHasDownloaded(true);
+      ai.handleDownloadAiCSV();
+    },
     onRequestDeleteColumn: ai.requestDeleteColumn,
     onAddRowAfter: ai.addRowAfter,
     onDeleteRow: ai.deleteRow,
@@ -237,6 +337,15 @@ const PdfStructuredExtractor: React.FC = () => {
 
   const isValidationComplete = !!validatorProgress && validatorProgress.total > 0 && validatorProgress.validated >= validatorProgress.total;
   const hasDetectedRecords = ai.aiRows.length > 0;
+  const hasLocalResults = headers.length > 0 && rows.length > 0;
+
+  const extractorStep = !selectedFile
+    ? 1
+    : hasDownloaded
+      ? 4
+      : hasDetectedRecords || hasLocalResults
+        ? 3
+        : 2;
 
   return (
     <Card className="w-full">
@@ -246,13 +355,22 @@ const PdfStructuredExtractor: React.FC = () => {
       </CardHeader>
       <CardContent>
         <div className="space-y-4">
+          <ExtractorStepIndicator step={extractorStep} />
           <PdfLocalControls
             localProgress={localProgress}
             localAnalysisState={localAnalysisState}
             isProcessing={isProcessing}
             selectedFile={selectedFile}
+            pdfMeta={pdfMeta}
             canDownloadCsv={headers.length > 0 && rows.length > 0}
-            onSelectFile={handleFile}
+            onSelectFile={(file) => {
+              void handleFile(file);
+            }}
+            onClearFile={handleClearFile}
+            onUseAi={() => {
+              if (!selectedFile) return;
+              void ai.handleAnalyzeWithAI();
+            }}
             onShowHistoryIa={() => ai.setShowHistoryIa(true)}
             onPause={pauseLocalAnalysis}
             onStop={stopLocalAnalysis}
@@ -289,7 +407,7 @@ const PdfStructuredExtractor: React.FC = () => {
               </div>
               <div className="flex items-center justify-end gap-2">
                 <Button
-                  size="sm"
+                  size="xs"
                   variant="destructive"
                   onClick={() => {
                     ai.handleDiscardSavedAiAnalysis();
@@ -332,7 +450,7 @@ const PdfStructuredExtractor: React.FC = () => {
             />
             <div className="mt-4 flex flex-col gap-2">
               <div className="flex items-center gap-2">
-                <Button variant="secondary" onClick={ai.handleAnalyzeWithAI} disabled={!selectedFile || ai.isAnalyzing}>
+                <Button variant="secondary" size="xs" onClick={ai.handleAnalyzeWithAI} disabled={!selectedFile || ai.isAnalyzing}>
                   {ai.isAnalyzing
                     ? 'Analizando...'
                   : ai.confirmedHeaders
@@ -342,6 +460,7 @@ const PdfStructuredExtractor: React.FC = () => {
                 {hasDetectedRecords && (
                   <Button
                     variant="outline"
+                    size="xs"
                     onClick={() => setShowValidatorModal(true)}
                     disabled={ai.aiHeaders.length === 0}
                   >
@@ -362,37 +481,55 @@ const PdfStructuredExtractor: React.FC = () => {
               </div>
 
               {ai.headerCandidate && !ai.confirmedHeaders && (
-                <AiHeaderCandidateEditor
-                  headerCandidate={ai.headerCandidate}
-                  headerDraft={ai.headerDraft}
-                  isAnalyzing={ai.isAnalyzing}
-                  selectedFile={selectedFile}
-                  onUpdateHeaderField={ai.updateHeaderField}
-                  onDeleteHeaderField={ai.deleteHeaderField}
-                  onAddHeaderField={ai.addHeaderField}
-                  onConfirm={ai.confirmHeaderDraftAndAnalyze}
-                />
+                <div className="grid gap-4 lg:grid-cols-[1fr_280px]">
+                  <div className="border rounded-md p-3">
+                    <div className="font-semibold mb-2">Encabezados detectados</div>
+                    <AiHeaderCandidateEditor
+                      headerCandidate={ai.headerCandidate}
+                      headerDraft={ai.headerDraft}
+                      isAnalyzing={ai.isAnalyzing}
+                      selectedFile={selectedFile}
+                      onUpdateHeaderField={ai.updateHeaderField}
+                      onDeleteHeaderField={ai.deleteHeaderField}
+                      onAddHeaderField={ai.addHeaderField}
+                      onConfirm={ai.confirmHeaderDraftAndAnalyze}
+                    />
+                  </div>
+                  <div className="border rounded-md p-3 bg-muted/20 space-y-2">
+                    <div className="font-semibold">Sugerencias</div>
+                    <div className="text-sm text-muted-foreground">
+                      Detectamos {ai.headerDraft?.length ?? ai.headerCandidate.length} columnas.
+                    </div>
+                    <div className="text-sm">
+                      Recomendación: <span className="font-medium">Fecha</span> ·{' '}
+                      <span className="font-medium">Descripción</span> · <span className="font-medium">Débito</span> ·{' '}
+                      <span className="font-medium">Crédito</span> · <span className="font-medium">Saldo</span>
+                    </div>
+                  </div>
+                </div>
               )}
 
               {shouldShowProgressControls && (
-                <AiProgressControls
-                  hasTotalParts={hasTotalParts}
-                  displayProcessedParts={displayProcessedParts}
-                  displayTotalParts={
-                    typeof displayTotalParts === 'number' && displayTotalParts > 0
-                      ? displayTotalParts
-                      : Math.max(displayProcessedParts, 1)
-                  }
-                  isAnalyzing={ai.isAnalyzing}
-                  aiAnalysisState={ai.aiAnalysisState}
-                  canRestart={canRestart}
-                  canViewDetail={!!ai.currentAiLogId}
-                  onStop={ai.handleStopAiAnalysis}
-                  onResume={ai.handleResumeAiAnalysis}
-                  onRestart={ai.handleRestartAiAnalysis}
-                  onCancel={ai.handleCancelAiAnalysis}
-                  onViewDetail={ai.handleViewCurrentAiLogDetail}
-                />
+                <div className="sticky top-3 z-10 bg-background/80 backdrop-blur border rounded-md p-3">
+                  <AiProgressControls
+                    hasTotalParts={hasTotalParts}
+                    displayProcessedParts={displayProcessedParts}
+                    displayTotalParts={
+                      typeof displayTotalParts === 'number' && displayTotalParts > 0
+                        ? displayTotalParts
+                        : Math.max(displayProcessedParts, 1)
+                    }
+                    isAnalyzing={ai.isAnalyzing}
+                    aiAnalysisState={ai.aiAnalysisState}
+                    canRestart={canRestart}
+                    canViewDetail={!!ai.currentAiLogId}
+                    onStop={ai.handleStopAiAnalysis}
+                    onResume={ai.handleResumeAiAnalysis}
+                    onRestart={ai.handleRestartAiAnalysis}
+                    onCancel={ai.handleCancelAiAnalysis}
+                    onViewDetail={ai.handleViewCurrentAiLogDetail}
+                  />
+                </div>
               )}
             </div>
 
@@ -425,6 +562,64 @@ const PdfStructuredExtractor: React.FC = () => {
               onPdfScroll={syncScroll}
             />
 
+            <Dialog open={showCompletionModal} onOpenChange={setShowCompletionModal}>
+              <DialogContent className="max-w-lg">
+                <DialogHeader>
+                  <DialogTitle>Proceso completado</DialogTitle>
+                  <DialogDescription>
+                    Se generó la tabla con IA. Puedes validar el resultado o exportarlo.
+                  </DialogDescription>
+                </DialogHeader>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="border rounded-md p-3">
+                    <div className="text-xs text-muted-foreground">Archivo</div>
+                    <div className="text-sm font-medium truncate">{selectedFile?.name || fileName || '—'}</div>
+                  </div>
+                  <div className="border rounded-md p-3">
+                    <div className="text-xs text-muted-foreground">Modelo</div>
+                    <div className="text-sm font-medium truncate">{ai.effectiveModelName}</div>
+                  </div>
+                  <div className="border rounded-md p-3">
+                    <div className="text-xs text-muted-foreground">Filas</div>
+                    <div className="text-sm font-medium">{ai.aiRows.length}</div>
+                  </div>
+                  <div className="border rounded-md p-3">
+                    <div className="text-xs text-muted-foreground">Columnas</div>
+                    <div className="text-sm font-medium">{ai.aiHeaders.length}</div>
+                  </div>
+                  <div className="border rounded-md p-3 col-span-2">
+                    <div className="text-xs text-muted-foreground">Montos inválidos</div>
+                    <div className="text-sm font-medium">{ai.invalidRows.length}</div>
+                  </div>
+                </div>
+                <DialogFooter>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    onClick={() => {
+                      setShowCompletionModal(false);
+                      setShowValidatorModal(true);
+                    }}
+                    disabled={ai.aiHeaders.length === 0}
+                  >
+                    Ir al Validador
+                  </Button>
+                  <Button
+                    type="button"
+                    size="xs"
+                    onClick={() => {
+                      setHasDownloaded(true);
+                      ai.handleDownloadAiCSV();
+                    }}
+                    disabled={ai.aiHeaders.length === 0 || ai.aiRows.length === 0}
+                  >
+                    Exportar CSV IA
+                  </Button>
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
+
             {showAiSpinnerCentered && (
               <div className="flex items-center justify-center border rounded-md py-14">
                 <Loader2 className="h-10 w-10 animate-spin text-muted-foreground" />
@@ -432,7 +627,24 @@ const PdfStructuredExtractor: React.FC = () => {
             )}
 
             {!showAiSpinnerCentered && ai.aiHeaders.length > 0 && (
-              <AiResultsTable {...aiResultsTableProps} />
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant="secondary" className="rounded-full">
+                      Filas: {ai.aiRows.length}
+                    </Badge>
+                    <Badge variant={ai.invalidRows.length > 0 ? 'destructive' : 'secondary'} className="rounded-full">
+                      Montos inválidos: {ai.invalidRows.length}
+                    </Badge>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Button type="button" variant="outline" size="xs" onClick={() => navigate('/conciliacion-bancaria')}>
+                      Ir a conciliación
+                    </Button>
+                  </div>
+                </div>
+                <AiResultsTable {...aiResultsTableProps} />
+              </div>
             )}
 
             <AlertDialog
@@ -464,4 +676,3 @@ const PdfStructuredExtractor: React.FC = () => {
 };
 
 export default PdfStructuredExtractor;
-

@@ -62,11 +62,11 @@ export const AiAnalysisResumeBanner: React.FC<{
 
       <div className="flex items-center justify-end gap-2">
         {canResume && onResume && (
-          <Button size="sm" variant="secondary" onClick={onResume}>
+          <Button size="xs" variant="secondary" onClick={onResume}>
             Continuar análisis
           </Button>
         )}
-        <Button size="sm" variant="destructive" onClick={onDiscard}>
+        <Button size="xs" variant="destructive" onClick={onDiscard}>
           Descartar análisis guardado
         </Button>
       </div>

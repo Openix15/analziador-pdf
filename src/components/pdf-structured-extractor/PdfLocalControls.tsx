@@ -1,16 +1,22 @@
 import React from 'react';
+import { useDropzone } from 'react-dropzone';
+import { FileText, UploadCloud } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import type { LocalProgress } from '@/hooks/useLocalPdfAnalysis';
+import { Badge } from '@/components/ui/badge';
 
 type Props = {
   localProgress: LocalProgress | null;
   localAnalysisState: 'idle' | 'running' | 'paused' | 'stopped' | 'failed' | 'completed';
   isProcessing: boolean;
   selectedFile: File | null;
+  pdfMeta?: { pages: number | null; hasText: boolean | null; isChecking?: boolean } | null;
   canDownloadCsv: boolean;
   onSelectFile: (file: File) => void;
+  onClearFile?: () => void;
+  onUseAi?: () => void;
   onShowHistoryIa: () => void;
   onPause: () => void;
   onStop: () => void;
@@ -32,8 +38,11 @@ export const PdfLocalControls: React.FC<Props> = ({
   localAnalysisState,
   isProcessing,
   selectedFile,
+  pdfMeta,
   canDownloadCsv,
   onSelectFile,
+  onClearFile,
+  onUseAi,
   onShowHistoryIa,
   onPause,
   onStop,
@@ -59,30 +68,129 @@ export const PdfLocalControls: React.FC<Props> = ({
       localAnalysisState === 'failed' ||
       localAnalysisState === 'completed');
 
+  const dropzone = useDropzone({
+    accept: { 'application/pdf': ['.pdf'] },
+    multiple: false,
+    disabled: isProcessing,
+    onDrop: (files) => {
+      const f = files[0];
+      if (f) onSelectFile(f);
+    },
+  });
+
+  const hasTextLabel =
+    pdfMeta?.isChecking
+      ? 'Analizando...'
+      : pdfMeta?.hasText === true
+        ? 'Sí'
+        : pdfMeta?.hasText === false
+          ? 'No'
+          : '—';
+
+  const pagesLabel =
+    typeof pdfMeta?.pages === 'number' && pdfMeta.pages > 0 ? String(pdfMeta.pages) : pdfMeta?.isChecking ? '...' : '—';
+
   return (
-    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-      <div className="md:col-span-2">
-        <Label htmlFor="pdf-file">Selecciona PDF</Label>
-        <Input
-          id="pdf-file"
-          className="mt-1"
-          type="file"
-          accept=".pdf,application/pdf"
-          onChange={(e) => {
-            const f = e.target.files?.[0];
-            if (f) onSelectFile(f);
-          }}
-        />
-      </div>
-      <div className="flex flex-col gap-2 min-w-0 justify-end">
-        {localProgress && (
-          <div className="text-[11px] text-muted-foreground">
-            {localProgress.stageLabel} · {formatDuration(Date.now() - localProgress.startedAt)}
-            {typeof localProgress.etaMs === 'number' ? ` · ETA ${formatDuration(localProgress.etaMs)}` : ''}
+    <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-4">
+      <div className="space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="font-medium">Subir PDF</div>
+          {/* {selectedFile ? (
+            <Badge variant="secondary" className="rounded-full">
+              {selectedFile.name}
+            </Badge>
+          ) : null} */}
+        </div>
+
+        <div
+          {...dropzone.getRootProps()}
+          className={`w-full p-6 text-center border-2 border-dashed rounded-lg cursor-pointer transition-colors ${
+            dropzone.isDragActive ? 'border-primary bg-primary/10' : 'border-muted-foreground/20 hover:border-primary/50'
+          } ${isProcessing ? 'opacity-60 cursor-not-allowed' : ''}`}
+        >
+          <input {...dropzone.getInputProps()} />
+          <UploadCloud className="mx-auto h-10 w-10 text-muted-foreground mb-2" />
+          <div className="text-sm text-muted-foreground">
+            {dropzone.isDragActive ? 'Suelta el PDF aquí...' : 'Suelta tu PDF o haz clic para seleccionar'}
           </div>
-        )}
-        <div className="flex flex-wrap">
-          <Button variant="outline" size="sm" onClick={onShowHistoryIa}>
+          <div className="text-xs text-muted-foreground mt-1">Recomendado: PDF con texto (no escaneado).</div>
+        </div>
+
+        <div className="flex items-center gap-2 flex-wrap">
+          {/* <Label htmlFor="pdf-file" className="sr-only">
+            Seleccionar PDF
+          </Label> */}
+          {/* <Input
+            id="pdf-file"
+            type="file"
+            accept=".pdf,application/pdf"
+            disabled={isProcessing}
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) onSelectFile(f);
+            }}
+            className="max-w-sm"
+          /> */}
+          {selectedFile ? (
+            <Badge variant="secondary" className="rounded-full">
+              {selectedFile.name}
+            </Badge>
+          ) : null}
+          {selectedFile && onClearFile ? (
+            <Button type="button" size="xs" variant="ghost" onClick={onClearFile} disabled={isProcessing}>
+              Quitar
+            </Button>
+          ) : null}
+        </div>
+
+        {localProgress ? (
+          <div className="text-xs text-muted-foreground flex items-center gap-2">
+            <FileText className="h-4 w-4" />
+            <span className="truncate">
+              {localProgress.stageLabel} · {formatDuration(Date.now() - localProgress.startedAt)}
+              {typeof localProgress.etaMs === 'number' ? ` · ETA ${formatDuration(localProgress.etaMs)}` : ''}
+            </span>
+          </div>
+        ) : null}
+      </div>
+
+      <div className="border rounded-lg p-4 space-y-3">
+        <div className="font-semibold">Checks</div>
+        <div className="space-y-2 text-sm">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-muted-foreground">PDF con texto</span>
+            <Badge variant={pdfMeta?.hasText === false ? 'destructive' : 'secondary'} className="rounded-full">
+              {hasTextLabel}
+            </Badge>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-muted-foreground">Páginas estimadas</span>
+            <Badge variant="secondary" className="rounded-full">
+              {pagesLabel}
+            </Badge>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-muted-foreground">Tamaño</span>
+            <Badge variant="secondary" className="rounded-full">
+              {selectedFile ? `${Math.max(1, Math.round(selectedFile.size / 1024))} KB` : '—'}
+            </Badge>
+          </div>
+        </div>
+
+        {pdfMeta?.hasText === false && onUseAi ? (
+          <div className="border rounded-md p-3 bg-muted/20 space-y-2">
+            <div className="text-sm font-medium">Parece un PDF escaneado</div>
+            <div className="text-xs text-muted-foreground">
+              La extracción local puede fallar. Usa IA para mayor robustez.
+            </div>
+            <Button type="button" size="xs" variant="secondary" onClick={onUseAi}>
+              Usar IA (más robusto)
+            </Button>
+          </div>
+        ) : null}
+
+        <div className="flex flex-wrap gap-2 justify-end">
+          <Button variant="outline" size="xs" onClick={onShowHistoryIa}>
             Ver historial IA
           </Button>
         </div>

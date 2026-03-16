@@ -2,6 +2,17 @@ import { useState } from 'react';
 import { useDropzone } from 'react-dropzone';
 import { FileSpreadsheet, FileText, FileType, UploadCloud } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 
 const AI_EXTRA_COUNT_STORAGE_KEY = 'finanzas360:ai-extra-count:v1';
 const AI_EXTRA_COUNT_CHANGED_EVENT = 'finanzas360:ai-extra-count-changed';
@@ -49,6 +60,7 @@ export function Step1Upload({
       return 0;
     }
   });
+  const [openLedgerTemplate, setOpenLedgerTemplate] = useState(false);
 
   const handleContinue = () => {
     const next = aiExtraCount + 1;
@@ -85,9 +97,17 @@ export function Step1Upload({
                 <div>
                   <div className="text-sm font-medium">{bankFile.name}</div>
                   <div className="text-xs text-muted-foreground">{formatFileSize(bankFile.size)}</div>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <Badge variant="secondary" className="rounded-full">
+                      Formato: PDF
+                    </Badge>
+                    <Badge variant="secondary" className="rounded-full">
+                      Tamaño: {formatFileSize(bankFile.size)}
+                    </Badge>
+                  </div>
                 </div>
               </div>
-              <Button type="button" variant="ghost" size="sm" onClick={onClearBankFile}>
+              <Button type="button" size="xs" variant="ghost" onClick={onClearBankFile}>
                 Quitar
               </Button>
             </div>
@@ -95,7 +115,12 @@ export function Step1Upload({
         </div>
 
         <div className="border rounded-lg p-4 space-y-3">
-          <div className="font-semibold">Libro Contable</div>
+          <div className="flex items-center justify-between gap-2">
+            <div className="font-semibold">Libro Contable</div>
+            <Button type="button" size="xs" variant="outline" onClick={() => setOpenLedgerTemplate(true)}>
+              Ejemplo de formato
+            </Button>
+          </div>
           <div
             {...ledgerDropzone.getRootProps()}
             className={`w-full p-6 text-center border-2 rounded-lg cursor-pointer transition-colors ${
@@ -116,9 +141,17 @@ export function Step1Upload({
                   <div className="text-xs text-muted-foreground">
                     {formatFileSize(ledgerFile.size)} · {ledgerFormat.toUpperCase()}
                   </div>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <Badge variant="secondary" className="rounded-full">
+                      Formato: {ledgerFormat.toUpperCase()}
+                    </Badge>
+                    <Badge variant="secondary" className="rounded-full">
+                      Tamaño: {formatFileSize(ledgerFile.size)}
+                    </Badge>
+                  </div>
                 </div>
               </div>
-              <Button type="button" variant="ghost" size="sm" onClick={onClearLedgerFile}>
+              <Button type="button" size="xs" variant="ghost" onClick={onClearLedgerFile}>
                 Quitar
               </Button>
             </div>
@@ -126,9 +159,29 @@ export function Step1Upload({
         </div>
       </div>
 
+      <AlertDialog open={openLedgerTemplate} onOpenChange={setOpenLedgerTemplate}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Ejemplo de formato del libro contable</AlertDialogTitle>
+            <AlertDialogDescription>
+              Usa encabezados claros y una fila por transacción. Si tienes columnas separadas (Débito/Crédito), también funciona.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <div className="border rounded-md p-3 bg-muted/20 text-sm font-mono whitespace-pre-wrap">
+            Fecha,Descripción,Débito,Crédito,Saldo
+            {'\n'}2026-01-05,Pago proveedor,1500,,10000
+            {'\n'}2026-01-06,Cobro cliente,,2500,12500
+          </div>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cerrar</AlertDialogCancel>
+            <AlertDialogAction onClick={() => setOpenLedgerTemplate(false)}>Entendido</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
       <div className="flex justify-between">
         <div />
-        <Button type="button" onClick={handleContinue} disabled={!bankFile || !ledgerFile}>
+        <Button type="button" size="xs" onClick={handleContinue} disabled={!bankFile || !ledgerFile}>
           Continuar con Encabezados
         </Button>
       </div>

@@ -4,6 +4,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
 import type { ReactNode } from "react";
+import Home from "./pages/Home";
 import PdfExtract from "./pages/PdfExtract";
 import BankReconciliation from "./pages/BankReconciliation";
 import Login from "./pages/Login";
@@ -69,6 +70,14 @@ const AppShell = () => {
       <Routes>
         <Route path="/login" element={<Login authStorageKey={AUTH_STORAGE_KEY} />} />
         <Route
+          path="/"
+          element={
+            <RequireAuth>
+              <Home />
+            </RequireAuth>
+          }
+        />
+        <Route
           path="/pdf-extract"
           element={
             <RequireAuth>
@@ -92,8 +101,7 @@ const AppShell = () => {
             </RequireAuth>
           }
         />
-        <Route path="/" element={<Navigate to="/pdf-extract" replace />} />
-        <Route path="*" element={<Navigate to="/pdf-extract" replace />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </>
   );

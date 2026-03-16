@@ -170,12 +170,14 @@ const Navbar: React.FC<Props> = ({ authStorageKey }) => {
     navigate("/login", { replace: true });
   };
 
-  const tabsValue = location.pathname.startsWith('/conciliacion-bancaria') ? 'reconciliation' : 'pdf';
+  const tabsValue = location.pathname === '/' ? 'home' : location.pathname.startsWith('/conciliacion-bancaria') ? 'reconciliation' : 'pdf';
 
   return (
     <nav className="bg-primary text-primary-foreground p-4 shadow-md">
       <div className="container mx-auto flex justify-between items-center gap-4">
-        <div className="text-2xl font-bold">Finanzas 360</div>
+        <button type="button" className="text-2xl font-bold" onClick={() => navigate('/')}>
+          Finanzas 360
+        </button>
         <div className="flex items-center gap-3">
           {email ? <div className="text-sm text-primary-foreground/90">{email}</div> : null}
           <Button
@@ -198,10 +200,16 @@ const Navbar: React.FC<Props> = ({ authStorageKey }) => {
         <Tabs
           value={tabsValue}
           onValueChange={(value) => {
-            navigate(value === 'pdf' ? '/pdf-extract' : '/conciliacion-bancaria');
+            navigate(value === 'home' ? '/' : value === 'pdf' ? '/pdf-extract' : '/conciliacion-bancaria');
           }}
         >
           <TabsList className="bg-primary-foreground/10 text-primary-foreground">
+            <TabsTrigger
+              value="home"
+              className="data-[state=active]:bg-primary-foreground data-[state=active]:text-primary"
+            >
+              Inicio
+            </TabsTrigger>
             <TabsTrigger
               value="pdf"
               className="data-[state=active]:bg-primary-foreground data-[state=active]:text-primary"
