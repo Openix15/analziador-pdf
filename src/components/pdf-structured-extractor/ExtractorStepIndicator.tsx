@@ -4,8 +4,9 @@ import { Badge } from '@/components/ui/badge';
 const STEPS = [
   { id: 1, label: 'Subir' },
   { id: 2, label: 'Detectar encabezados' },
-  { id: 3, label: 'Revisar tabla' },
-  { id: 4, label: 'Descargar' },
+  { id: 3, label: 'Confirmar encabezados' },
+  { id: 4, label: 'Validar' },
+  { id: 5, label: 'Descargar' },
 ];
 
 export const ExtractorStepIndicator = ({ step }: { step: number }) => {

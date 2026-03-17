@@ -14,7 +14,7 @@ export function ReconciliationFieldMapping({
   onChangeFieldMapping: (value: FieldMapping) => void;
 }) {
   return (
-    <div className="border rounded-md p-4 space-y-4">
+    <div className="border rounded-md p-4 space-y-4" data-tour="recon-field-mapping">
       <div className="text-sm font-medium">Mapeo de Campos</div>
       <Table>
         <TableHeader>

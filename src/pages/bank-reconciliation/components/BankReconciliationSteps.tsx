@@ -68,7 +68,9 @@ export const BankReconciliationSteps = ({ state }: { state: BankReconciliationSt
 
   return (
     <>
-      <StepIndicator step={step} />
+      <div data-tour="recon-step-indicator">
+        <StepIndicator step={step} />
+      </div>
       {step === 1 && (
         <Step1Upload
           bankDropzone={bankDropzone}

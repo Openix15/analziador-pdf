@@ -44,7 +44,7 @@ export function Step2BankHeaders({
   const canDetect = !!bankFile && activePdfRole === 'bank' && !ai.isAnalyzing;
   return (
     <div className="space-y-6">
-      <div className="border rounded-md p-4 space-y-4">
+      <div className="border rounded-md p-4 space-y-4" data-tour="recon-bank-detect">
         <div className="flex flex-col gap-2">
           <div className="font-semibold">Encabezados Detectados - Extracto Bancario</div>
           {bankFile && (
@@ -91,7 +91,7 @@ export function Step2BankHeaders({
         </div>
       </div>
 
-      <div className="border rounded-md p-4 space-y-4">
+      <div className="border rounded-md p-4 space-y-4" data-tour="recon-bank-config">
         <div className="grid gap-4 md:grid-cols-2">
           <div>
             <Label>Entidad bancaria</Label>

@@ -24,7 +24,7 @@ export function ReconciliationTolerances({
 }) {
   return (
     <>
-      <div className="border rounded-md p-4 space-y-4">
+      <div className="border rounded-md p-4 space-y-4" data-tour="recon-tolerances">
         <div className="text-sm font-medium">Tolerancias</div>
         <div className="grid gap-4 md:grid-cols-2">
           <div>

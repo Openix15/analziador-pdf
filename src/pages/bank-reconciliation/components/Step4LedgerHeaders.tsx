@@ -53,7 +53,7 @@ export function Step4LedgerHeaders({
 
   return (
     <div className="space-y-6">
-      <div className="border rounded-md p-4 space-y-4">
+      <div className="border rounded-md p-4 space-y-4" data-tour="recon-ledger-headers">
         <div className="font-semibold">Encabezados Detectados - Libro Contable</div>
         {ledgerFile && (
           <div>
@@ -157,7 +157,12 @@ export function Step4LedgerHeaders({
         <Button type="button" variant="outline" onClick={onBack}>
           Regresar al extracto
         </Button>
-        <Button type="button" onClick={onConfirm} disabled={ledgerFormat !== 'pdf' && !hasLocalHeaders}>
+        <Button
+          type="button"
+          onClick={onConfirm}
+          disabled={ledgerFormat !== 'pdf' && !hasLocalHeaders}
+          data-tour="recon-ledger-confirm"
+        >
           Confirmar encabezado y analizar movimientos
         </Button>
       </div>

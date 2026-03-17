@@ -13,10 +13,16 @@ export type AdvancedAiSettings = {
   stream: boolean;
 };
 
-export const AiVerificationHeaderBar = ({ onOpenAdvancedSettings }: { onOpenAdvancedSettings: () => void }) => {
+export const AiVerificationHeaderBar = ({
+  onOpenAdvancedSettings,
+  showTitle = true,
+}: {
+  onOpenAdvancedSettings: () => void;
+  showTitle?: boolean;
+}) => {
   return (
-    <div className="flex items-center justify-between">
-      <div className="font-semibold">Verificación con IA</div>
+    <div className={showTitle ? 'flex items-center justify-between' : 'flex items-center justify-end'}>
+      {showTitle ? <div className="font-medium">2. Detector de encabezados</div> : null}
       <Button
         type="button"
         variant="outline"
@@ -156,4 +162,3 @@ export const AdvancedAiSettingsDialog = ({
     </Dialog>
   );
 };
-

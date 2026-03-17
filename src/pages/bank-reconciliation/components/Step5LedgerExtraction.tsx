@@ -82,7 +82,7 @@ export function Step5LedgerExtraction({
       )}
 
       {ledgerTable.aiHeaders.length > 0 && ledgerTable.aiRows.length > 0 && (
-        <div className="space-y-3">
+        <div className="space-y-3" data-tour="recon-ledger-preview">
           <div className="flex items-center justify-between">
             <div className="font-semibold">Vista Previa - Libro Contable</div>
             <div className="text-sm text-muted-foreground">{ledgerTable.aiRows.length} registros</div>
@@ -126,7 +126,7 @@ export function Step5LedgerExtraction({
         <Button type="button" variant="outline" onClick={onBack}>
           Regresar
         </Button>
-        <Button type="button" disabled={ledgerTable.aiRows.length === 0} onClick={onContinue}>
+        <Button type="button" disabled={ledgerTable.aiRows.length === 0} onClick={onContinue} data-tour="recon-ledger-to-config">
           Continuar a Configuración de Conciliación
         </Button>
       </div>

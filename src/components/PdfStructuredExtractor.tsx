@@ -337,25 +337,32 @@ const PdfStructuredExtractor: React.FC = () => {
 
   const isValidationComplete = !!validatorProgress && validatorProgress.total > 0 && validatorProgress.validated >= validatorProgress.total;
   const hasDetectedRecords = ai.aiRows.length > 0;
-  const hasLocalResults = headers.length > 0 && rows.length > 0;
+
+  const hasDetectedHeaders = !!ai.headerCandidate;
+  const hasConfirmedHeaders = (ai.confirmedHeaders?.length ?? 0) > 0;
+  const hasAiAnalysisStarted = ai.aiAnalysisState !== 'idle' || ai.isAnalyzing;
+  const isAiAnalysisCompleted = ai.aiAnalysisState === 'completed' && ai.aiHeaders.length > 0 && ai.aiRows.length > 0;
+  const isValidationDone = isAiAnalysisCompleted && isValidationComplete;
 
   const extractorStep = !selectedFile
     ? 1
-    : hasDownloaded
-      ? 4
-      : hasDetectedRecords || hasLocalResults
+    : !hasDetectedHeaders && !hasConfirmedHeaders && !hasAiAnalysisStarted && ai.aiHeaders.length === 0
+      ? 2
+      : !hasConfirmedHeaders
         ? 3
-        : 2;
+        : !isValidationDone
+          ? 4
+          : 5;
 
   return (
     <Card className="w-full">
       <CardHeader>
+        <ExtractorStepIndicator step={extractorStep} />
         <CardTitle className="text-2xl font-bold">Extractor PDF Estructurado</CardTitle>
         <CardDescription>Detecta columnas y filas usando posiciones del texto.</CardDescription>
       </CardHeader>
       <CardContent>
         <div className="space-y-4">
-          <ExtractorStepIndicator step={extractorStep} />
           <PdfLocalControls
             localProgress={localProgress}
             localAnalysisState={localAnalysisState}
@@ -424,7 +431,10 @@ const PdfStructuredExtractor: React.FC = () => {
           )}
 
           <div className="border rounded-md p-3 space-y-3">
-            <AiVerificationHeaderBar onOpenAdvancedSettings={() => setShowAdvancedSettings(true)} />
+            <AiVerificationHeaderBar
+              onOpenAdvancedSettings={() => setShowAdvancedSettings(true)}
+              showTitle={!ai.confirmedHeaders}
+            />
             {/* <div className="text-xs text-muted-foreground">
               Proveedor: {ai.selectedProvider === 'gemini' ? 'Gemini' : 'Kimi'} · Modelo: {ai.effectiveModelName}
             </div> */}
@@ -448,9 +458,15 @@ const PdfStructuredExtractor: React.FC = () => {
                 showSuccess('Configuración avanzada guardada');
               }}
             />
-            <div className="mt-4 flex flex-col gap-2">
+              <div className="mt-4 flex flex-col gap-2">
               <div className="flex items-center gap-2">
-                <Button variant="secondary" size="xs" onClick={ai.handleAnalyzeWithAI} disabled={!selectedFile || ai.isAnalyzing}>
+                <Button
+                  variant="secondary"
+                  size="xs"
+                  onClick={ai.handleAnalyzeWithAI}
+                  disabled={!selectedFile || ai.isAnalyzing}
+                  data-tour="pdfextract-ai-run"
+                >
                   {ai.isAnalyzing
                     ? 'Analizando...'
                   : ai.confirmedHeaders
@@ -463,6 +479,7 @@ const PdfStructuredExtractor: React.FC = () => {
                     size="xs"
                     onClick={() => setShowValidatorModal(true)}
                     disabled={ai.aiHeaders.length === 0}
+                    data-tour="pdfextract-open-validator"
                   >
                     Validador
                   </Button>
@@ -471,6 +488,7 @@ const PdfStructuredExtractor: React.FC = () => {
                   <Badge
                     variant={isValidationComplete ? 'secondary' : 'outline'}
                     className="text-xs font-medium px-2.5 py-1 rounded-full flex items-center gap-2"
+                    data-tour="pdfextract-validation-progress"
                   >
                     <span className={`h-2 w-2 rounded-full ${isValidationComplete ? 'bg-green-500' : 'bg-amber-500'}`} />
                     <span>
@@ -483,6 +501,7 @@ const PdfStructuredExtractor: React.FC = () => {
               {ai.headerCandidate && !ai.confirmedHeaders && (
                 <div className="grid gap-4 lg:grid-cols-[1fr_280px]">
                   <div className="border rounded-md p-3">
+                    <div className="font-medium">3. Confirmar encabezados</div>
                     <div className="font-semibold mb-2">Encabezados detectados</div>
                     <AiHeaderCandidateEditor
                       headerCandidate={ai.headerCandidate}
@@ -577,7 +596,7 @@ const PdfStructuredExtractor: React.FC = () => {
                   </div>
                   <div className="border rounded-md p-3">
                     <div className="text-xs text-muted-foreground">Modelo</div>
-                    <div className="text-sm font-medium truncate">{ai.effectiveModelName}</div>
+                    <div className="text-sm font-medium truncate">gemini-2.5-flash</div>
                   </div>
                   <div className="border rounded-md p-3">
                     <div className="text-xs text-muted-foreground">Filas</div>
@@ -625,9 +644,10 @@ const PdfStructuredExtractor: React.FC = () => {
                 <Loader2 className="h-10 w-10 animate-spin text-muted-foreground" />
               </div>
             )}
-
+            
             {!showAiSpinnerCentered && ai.aiHeaders.length > 0 && (
-              <div className="space-y-3">
+              <div className="space-y-3" data-tour="pdfextract-results">
+                <div className="font-medium"></div>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge variant="secondary" className="rounded-full">
@@ -638,7 +658,14 @@ const PdfStructuredExtractor: React.FC = () => {
                     </Badge>
                   </div>
                   <div className="flex items-center gap-2">
-                    <Button type="button" variant="outline" size="xs" onClick={() => navigate('/conciliacion-bancaria')}>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="xs"
+                      onClick={() => navigate('/conciliacion-bancaria')}
+                      data-tour="pdfextract-go-recon"
+                      disabled={ai.aiAnalysisState !== 'completed' || ai.aiRows.length === 0}
+                    >
                       Ir a conciliación
                     </Button>
                   </div>

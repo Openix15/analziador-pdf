@@ -4,7 +4,7 @@ const PHASES = [
   { id: 1, label: 'Archivos' },
   { id: 2, label: 'Encabezados banco' },
   { id: 3, label: 'Encabezados libro' },
-  { id: 4, label: 'IA / Procesar' },
+  { id: 4, label: 'Ejecutar conciliación' },
   { id: 5, label: 'Resultados' },
 ];
 

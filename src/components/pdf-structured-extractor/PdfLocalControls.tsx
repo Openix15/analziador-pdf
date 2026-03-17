@@ -91,10 +91,10 @@ export const PdfLocalControls: React.FC<Props> = ({
     typeof pdfMeta?.pages === 'number' && pdfMeta.pages > 0 ? String(pdfMeta.pages) : pdfMeta?.isChecking ? '...' : '—';
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-4">
+    <div className="border rounded-md p-3 grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-4">
       <div className="space-y-3">
         <div className="flex items-center justify-between gap-2">
-          <div className="font-medium">Subir PDF</div>
+          <div className="font-medium">1. Subir PDF</div>
           {/* {selectedFile ? (
             <Badge variant="secondary" className="rounded-full">
               {selectedFile.name}
@@ -104,6 +104,7 @@ export const PdfLocalControls: React.FC<Props> = ({
 
         <div
           {...dropzone.getRootProps()}
+          data-tour="pdfextract-upload"
           className={`w-full p-6 text-center border-2 border-dashed rounded-lg cursor-pointer transition-colors ${
             dropzone.isDragActive ? 'border-primary bg-primary/10' : 'border-muted-foreground/20 hover:border-primary/50'
           } ${isProcessing ? 'opacity-60 cursor-not-allowed' : ''}`}
@@ -154,7 +155,7 @@ export const PdfLocalControls: React.FC<Props> = ({
         ) : null}
       </div>
 
-      <div className="border rounded-lg p-4 space-y-3">
+      <div className="border rounded-lg p-4 space-y-3" data-tour="pdfextract-checks">
         <div className="font-semibold">Checks</div>
         <div className="space-y-2 text-sm">
           <div className="flex items-center justify-between gap-2">

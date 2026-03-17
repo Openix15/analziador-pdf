@@ -66,11 +66,16 @@ export const AiHeaderCandidateEditor: React.FC<Props> = ({
           <Plus className="h-3 w-3 mr-1" />
           Agregar campo
         </Button>
-        <Button size="sm" variant="secondary" onClick={onConfirm} disabled={isAnalyzing || !selectedFile}>
+        <Button
+          size="sm"
+          variant="secondary"
+          onClick={onConfirm}
+          disabled={isAnalyzing || !selectedFile}
+          data-tour="pdfextract-confirm-header"
+        >
           Confirmar encabezado y analizar movimientos
         </Button>
       </div>
     </div>
   );
 };
-

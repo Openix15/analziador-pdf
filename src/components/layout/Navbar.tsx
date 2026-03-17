@@ -10,7 +10,9 @@ import { LocalStorageMonitor } from '@/components/pdf-structured-extractor/Local
 import GeminiApiKeyConfig from '@/components/GeminiApiKeyConfig';
 import { settingsDb, type AiProviderId } from '@/lib/localDb';
 import { showSuccess } from '@/utils/toast';
-import { LogOut, Settings } from 'lucide-react';
+import { CircleHelp, LogOut, Settings } from 'lucide-react';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { dispatchTourStart } from '@/components/tour/tourEvents';
 
 type Props = {
   authStorageKey: string;
@@ -57,7 +59,7 @@ function readAiPrefs(): AiPrefs | null {
     if (p.provider !== 'gemini' && p.provider !== 'kimi') return null;
     return {
       provider: p.provider,
-      modelId: typeof p.modelId === 'string' ? p.modelId : '',
+      modelId: typeof p.modelId === 'string' ? 'gemini-2.5-flash' : '',
       customModel: typeof p.customModel === 'string' ? p.customModel : '',
     };
   } catch {
@@ -171,24 +173,49 @@ const Navbar: React.FC<Props> = ({ authStorageKey }) => {
   };
 
   const tabsValue = location.pathname === '/' ? 'home' : location.pathname.startsWith('/conciliacion-bancaria') ? 'reconciliation' : 'pdf';
+  const canShowTour = location.pathname.startsWith('/pdf-extract') || location.pathname.startsWith('/conciliacion-bancaria');
 
   return (
-    <nav className="bg-primary text-primary-foreground p-4 shadow-md">
+    <nav className="sticky top-0 z-50 bg-primary text-primary-foreground p-4 shadow-md">
       <div className="container mx-auto flex justify-between items-center gap-4">
         <button type="button" className="text-2xl font-bold" onClick={() => navigate('/')}>
           Finanzas 360
         </button>
         <div className="flex items-center gap-3">
           {email ? <div className="text-sm text-primary-foreground/90">{email}</div> : null}
-          <Button
-            type="button"
-            variant="secondary"
-            size="icon"
-            onClick={() => setOpenSettings(true)}
-            aria-label="Configuración"
-          >
-            <Settings className="h-4 w-4" />
-          </Button>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                type="button"
+                variant="secondary"
+                size="icon"
+                onClick={() => setOpenSettings(true)}
+                aria-label="Configuración"
+              >
+                <Settings className="h-4 w-4" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Configuración</TooltipContent>
+          </Tooltip>
+
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                type="button"
+                variant="secondary"
+                size="icon"
+                disabled={!canShowTour}
+                onClick={() => {
+                  if (location.pathname.startsWith('/pdf-extract')) dispatchTourStart('pdf');
+                  if (location.pathname.startsWith('/conciliacion-bancaria')) dispatchTourStart('reconciliation');
+                }}
+                aria-label="Ver guía"
+              >
+                <CircleHelp className="h-4 w-4" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>{canShowTour ? 'Ver guía' : 'Guía no disponible en esta pantalla'}</TooltipContent>
+          </Tooltip>
           <Button type="button" variant="secondary" size="sm" onClick={handleLogout}>
             <LogOut className="mr-2 h-4 w-4" />
             Logout

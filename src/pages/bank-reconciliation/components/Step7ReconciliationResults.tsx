@@ -45,7 +45,7 @@ export function Step7ReconciliationResults({
     <div className="space-y-6">
       <ReconciliationStats stats={stats} isReconciling={isReconciling} />
       <div className="grid gap-6 lg:grid-cols-[1fr_280px]">
-        <div className="space-y-4">
+        <div className="space-y-4" data-tour="recon-results-tabs">
           <ReconciliationTabs
             reconciliation={reconciliation}
             bankHeaders={bankHeaders}
@@ -57,7 +57,7 @@ export function Step7ReconciliationResults({
             onAcceptDiscrepancy={onAcceptDiscrepancy}
           />
         </div>
-        <div className="space-y-4">
+        <div className="space-y-4" data-tour="recon-actions">
           <ReconciliationActions
             onBackToConfig={onBackToConfig}
             hasResults={hasResults}

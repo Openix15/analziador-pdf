@@ -63,7 +63,7 @@ export function Step3BankExtraction({
       )}
 
       {ai.aiHeaders.length > 0 && ai.aiRows.length > 0 && (
-        <div className="space-y-3">
+        <div className="space-y-3" data-tour="recon-bank-preview">
           <div className="flex items-center justify-between">
             <div className="font-semibold">Vista Previa - Extracto Bancario</div>
             <div className="text-sm text-muted-foreground">{ai.aiRows.length} transacciones</div>
@@ -107,7 +107,12 @@ export function Step3BankExtraction({
         <Button type="button" variant="outline" onClick={onBack}>
           Regresar
         </Button>
-        <Button type="button" disabled={ai.aiAnalysisState !== 'completed' || ai.aiRows.length === 0} onClick={onContinue}>
+        <Button
+          type="button"
+          disabled={ai.aiAnalysisState !== 'completed' || ai.aiRows.length === 0}
+          onClick={onContinue}
+          data-tour="recon-bank-to-ledger"
+        >
           Continuar con Libro Contable
         </Button>
       </div>
