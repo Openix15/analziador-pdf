@@ -46,16 +46,18 @@ export function Step7ReconciliationResults({
       <ReconciliationStats stats={stats} isReconciling={isReconciling} />
       <div className="grid gap-6 lg:grid-cols-[1fr_280px]">
         <div className="space-y-4">
-          <ReconciliationTabs
-            reconciliation={reconciliation}
-            bankHeaders={bankHeaders}
-            ledgerHeaders={ledgerHeaders}
-            bankRows={bankRows}
-            ledgerRows={ledgerRows}
-            fieldMapping={fieldMapping}
-            onToggleMatchVerified={onToggleMatchVerified}
-            onAcceptDiscrepancy={onAcceptDiscrepancy}
-          />
+          <div data-tour="bankrecon-results-tabs">
+            <ReconciliationTabs
+              reconciliation={reconciliation}
+              bankHeaders={bankHeaders}
+              ledgerHeaders={ledgerHeaders}
+              bankRows={bankRows}
+              ledgerRows={ledgerRows}
+              fieldMapping={fieldMapping}
+              onToggleMatchVerified={onToggleMatchVerified}
+              onAcceptDiscrepancy={onAcceptDiscrepancy}
+            />
+          </div>
         </div>
         <div className="space-y-4">
           <ReconciliationActions

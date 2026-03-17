@@ -58,7 +58,7 @@ export function Step6ReconciliationConfig({
         <Button type="button" variant="outline" onClick={onBack}>
           Regresar
         </Button>
-        <Button type="button" onClick={onExecute}>
+        <Button type="button" data-tour="bankrecon-execute" onClick={onExecute}>
           🔍 Ejecutar Conciliación
         </Button>
       </div>

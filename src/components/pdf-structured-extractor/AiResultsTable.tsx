@@ -441,6 +441,7 @@ export const AiResultsTable: React.FC<Props> = ({
             )}
             {showCsvExport && (
               <Button
+                data-tour="pdf-export-csv"
                 variant="outline"
                 size="sm"
                 onClick={onDownloadCsv}

@@ -331,7 +331,7 @@ const PdfStructuredExtractor: React.FC = () => {
               }}
             />
             <div className="mt-4 flex flex-col gap-2">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2" data-tour="pdf-analyze-ai">
                 <Button variant="secondary" onClick={ai.handleAnalyzeWithAI} disabled={!selectedFile || ai.isAnalyzing}>
                   {ai.isAnalyzing
                     ? 'Analizando...'
@@ -432,7 +432,9 @@ const PdfStructuredExtractor: React.FC = () => {
             )}
 
             {!showAiSpinnerCentered && ai.aiHeaders.length > 0 && (
-              <AiResultsTable {...aiResultsTableProps} />
+              <div data-tour="pdf-results-table">
+                <AiResultsTable {...aiResultsTableProps} />
+              </div>
             )}
 
             <AlertDialog

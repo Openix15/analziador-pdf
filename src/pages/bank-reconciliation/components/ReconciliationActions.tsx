@@ -42,13 +42,13 @@ export function ReconciliationActions({
           Volver a Configuración
         </Button>
       )}
-      <Button type="button" variant="outline" onClick={onExportExcel}>
+      <Button type="button" data-tour="bankrecon-export-excel" variant="outline" onClick={onExportExcel}>
         Exportar Excel
       </Button>
-      <Button type="button" variant="outline" onClick={onExportPdf}>
+      <Button type="button" data-tour="bankrecon-export-pdf" variant="outline" onClick={onExportPdf}>
         Exportar PDF
       </Button>
-      <Button type="button" variant="destructive" onClick={onReset}>
+      <Button type="button" data-tour="bankrecon-reset" variant="destructive" onClick={onReset}>
         Reiniciar proceso
       </Button>
     </div>

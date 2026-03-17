@@ -78,6 +78,7 @@ export function Step2BankHeaders({
                 size="sm"
                 variant="secondary"
                 className="w-fit"
+                data-tour="bankrecon-detect-bank-headers"
                 onClick={onDetectHeaders}
                 disabled={!canDetect}
               >
@@ -93,7 +94,7 @@ export function Step2BankHeaders({
 
       <div className="border rounded-md p-4 space-y-4">
         <div className="grid gap-4 md:grid-cols-2">
-          <div>
+          <div data-tour="bankrecon-select-bank">
             <Label>Entidad bancaria</Label>
             <Select value={selectedBank} onValueChange={onSelectBank}>
               <SelectTrigger className="mt-1">

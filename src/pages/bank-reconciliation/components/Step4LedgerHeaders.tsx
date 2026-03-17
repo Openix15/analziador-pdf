@@ -87,6 +87,7 @@ export function Step4LedgerHeaders({
                 size="sm"
                 variant="secondary"
                 className="w-fit"
+                data-tour="bankrecon-detect-ledger-headers"
                 onClick={onDetectHeaders}
                 disabled={!canDetectPdf}
               >
@@ -102,6 +103,7 @@ export function Step4LedgerHeaders({
                 size="sm"
                 variant="secondary"
                 className="w-fit"
+                data-tour="bankrecon-detect-ledger-headers"
                 onClick={async () => {
                   setIsDetectingLocal(true);
                   try {
@@ -157,7 +159,12 @@ export function Step4LedgerHeaders({
         <Button type="button" variant="outline" onClick={onBack}>
           Regresar al extracto
         </Button>
-        <Button type="button" onClick={onConfirm} disabled={ledgerFormat !== 'pdf' && !hasLocalHeaders}>
+        <Button
+          type="button"
+          data-tour="bankrecon-confirm-ledger-headers"
+          onClick={onConfirm}
+          disabled={ledgerFormat !== 'pdf' && !hasLocalHeaders}
+        >
           Confirmar encabezado y analizar movimientos
         </Button>
       </div>

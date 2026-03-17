@@ -69,6 +69,7 @@ export function Step1Upload({
           <div className="font-semibold">Extracto Bancario</div>
           <div
             {...bankDropzone.getRootProps()}
+            data-tour="bankrecon-bank-dropzone"
             className={`w-full p-6 text-center border-2 rounded-lg cursor-pointer transition-colors ${
               bankDropzone.isDragActive ? 'border-primary bg-primary/10' : 'border-muted-foreground/20 hover:border-primary/50'
             }`}
@@ -98,6 +99,7 @@ export function Step1Upload({
           <div className="font-semibold">Libro Contable</div>
           <div
             {...ledgerDropzone.getRootProps()}
+            data-tour="bankrecon-ledger-dropzone"
             className={`w-full p-6 text-center border-2 rounded-lg cursor-pointer transition-colors ${
               ledgerDropzone.isDragActive ? 'border-primary bg-primary/10' : 'border-muted-foreground/20 hover:border-primary/50'
             }`}
@@ -128,7 +130,7 @@ export function Step1Upload({
 
       <div className="flex justify-between">
         <div />
-        <Button type="button" onClick={handleContinue} disabled={!bankFile || !ledgerFile}>
+        <Button type="button" data-tour="bankrecon-continue-headers" onClick={handleContinue} disabled={!bankFile || !ledgerFile}>
           Continuar con Encabezados
         </Button>
       </div>
