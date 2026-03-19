@@ -1,7 +1,8 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { Play, RotateCcw, Square, Trash2 } from 'lucide-react';
+import { useAuth } from '@/auth/AuthContext';
 
 const AI_PROCESSED_PARTS_STORAGE_KEY = 'finanzas360:ai-processed-parts:v1';
 const AI_PROCESSED_PARTS_CHANGED_EVENT = 'finanzas360:ai-processed-parts-changed';
@@ -35,6 +36,18 @@ export const AiProgressControls: React.FC<Props> = ({
   onCancel,
   onViewDetail,
 }) => {
+  const { consumeCredit } = useAuth();
+  const lastProcessedRef = useRef<number>(displayProcessedParts);
+
+  useEffect(() => {
+    const prev = lastProcessedRef.current;
+    lastProcessedRef.current = displayProcessedParts;
+    const delta = displayProcessedParts - prev;
+    if (delta > 0) {
+      consumeCredit(delta).catch(() => {});
+    }
+  }, [consumeCredit, displayProcessedParts]);
+
   useEffect(() => {
     try {
       localStorage.setItem(AI_PROCESSED_PARTS_STORAGE_KEY, String(displayProcessedParts));

@@ -13,10 +13,7 @@ import { showSuccess } from '@/utils/toast';
 import { CircleHelp, LogOut, Settings } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { dispatchTourStart } from '@/components/tour/tourEvents';
-
-type Props = {
-  authStorageKey: string;
-};
+import { useAuth } from '@/auth/AuthContext';
 
 const AI_PREFS_STORAGE_KEY = 'pdf-structured-extractor:ai-preferences:v1';
 const AI_PREFS_CHANGED_EVENT = 'pdf-structured-extractor:ai-preferences:changed';
@@ -29,25 +26,6 @@ type AiPrefs = {
   modelId: string;
   customModel: string;
 };
-
-function getSessionEmail(authStorageKey: string) {
-  const raw = localStorage.getItem(authStorageKey);
-  if (!raw) return null;
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (
-      typeof parsed === "object" &&
-      parsed !== null &&
-      "email" in parsed &&
-      typeof (parsed as { email: unknown }).email === "string"
-    ) {
-      return (parsed as { email: string }).email;
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
 
 function readAiPrefs(): AiPrefs | null {
   const raw = localStorage.getItem(AI_PREFS_STORAGE_KEY);
@@ -78,10 +56,11 @@ function resolveDefaultModelId(models: Array<{ id: string; provider: AiProviderI
   return models[0]?.id ?? '';
 }
 
-const Navbar: React.FC<Props> = ({ authStorageKey }) => {
+const Navbar: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
-  const email = getSessionEmail(authStorageKey);
+  const { user, profile, signOut } = useAuth();
+  const email = profile?.email || user?.email || null;
   const [openSettings, setOpenSettings] = useState(false);
   const [aiProcessedParts, setAiProcessedParts] = useState<number>(() => {
     try {
@@ -97,8 +76,8 @@ const Navbar: React.FC<Props> = ({ authStorageKey }) => {
   const aiLogs = settingsDb.getAiLogs();
   const safeAiLogs = useMemo(() => (Array.isArray(aiLogs) ? aiLogs : []), [aiLogs]);
   const creditAvaiable = useMemo(
-    () => `Crédito disponible ${safeAiLogs.length + aiProcessedParts}/${CREDIT_LIMIT}`,
-    [aiProcessedParts, safeAiLogs.length],
+    () => `Crédito disponible ${profile?.available_credit ?? 0}/${CREDIT_LIMIT}`,
+    [profile?.available_credit],
   );
   const [provider, setProvider] = useState<AiProviderId>('gemini');
   const [modelId, setModelId] = useState<string>('');
@@ -168,8 +147,9 @@ const Navbar: React.FC<Props> = ({ authStorageKey }) => {
   }, []);
 
   const handleLogout = () => {
-    localStorage.removeItem(authStorageKey);
-    navigate("/login", { replace: true });
+    signOut().finally(() => {
+      navigate("/login", { replace: true });
+    });
   };
 
   const tabsValue = location.pathname === '/' ? 'home' : location.pathname.startsWith('/conciliacion-bancaria') ? 'reconciliation' : 'pdf';
@@ -183,6 +163,9 @@ const Navbar: React.FC<Props> = ({ authStorageKey }) => {
         </button>
         <div className="flex items-center gap-3">
           {email ? <div className="text-sm text-primary-foreground/90">{email}</div> : null}
+          {/* {profile ? (
+            <div className="text-sm text-primary-foreground/90">Crédito: {profile.available_credit}</div>
+          ) : null} */}
           <Tooltip>
             <TooltipTrigger asChild>
               <Button

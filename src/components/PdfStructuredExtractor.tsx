@@ -502,7 +502,7 @@ const PdfStructuredExtractor: React.FC = () => {
                 <div className="grid gap-4 lg:grid-cols-[1fr_280px]">
                   <div className="border rounded-md p-3">
                     <div className="font-medium">3. Confirmar encabezados</div>
-                    <div className="font-semibold mb-2">Encabezados detectados</div>
+                    {/* <div className="font-semibold mb-2">Encabezados detectados</div> */}
                     <AiHeaderCandidateEditor
                       headerCandidate={ai.headerCandidate}
                       headerDraft={ai.headerDraft}

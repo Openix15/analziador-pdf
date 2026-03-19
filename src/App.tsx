@@ -10,53 +10,33 @@ import BankReconciliation from "./pages/BankReconciliation";
 import Login from "./pages/Login";
 import SetApiKey from "./pages/SetApiKey";
 import Navbar from "./components/layout/Navbar";
+import { AuthProvider, useAuth } from "@/auth/AuthContext";
 
 const queryClient = new QueryClient();
 
-const AUTH_STORAGE_KEY = "openix_pdfextract_session_v1";
-const ALLOWED_EMAILS = new Set([
-  "ana@openix.com.ar",
-  "testing1@openix.com.ar",
-  "testing2@openix.com.ar",
-  "testing3@openix.com.ar",
-]);
-
-type AuthSession = {
-  email: string;
-  issuedAt: number;
-};
-
-function getAuthSession(): AuthSession | null {
-  const raw = localStorage.getItem(AUTH_STORAGE_KEY);
-  if (!raw) return null;
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (
-      typeof parsed === "object" &&
-      parsed !== null &&
-      "email" in parsed &&
-      "issuedAt" in parsed &&
-      typeof (parsed as { email: unknown }).email === "string" &&
-      typeof (parsed as { issuedAt: unknown }).issuedAt === "number"
-    ) {
-      const session = parsed as AuthSession;
-      if (!ALLOWED_EMAILS.has(session.email.toLowerCase())) return null;
-      return session;
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
-
 function RequireAuth({ children }: { children: ReactNode }) {
   const location = useLocation();
-  const session = getAuthSession();
+  const { isReady, user, error } = useAuth();
 
-  if (!session) {
+  if (!isReady) {
+    return <div className="min-h-[calc(100vh-0px)] flex items-center justify-center">Cargando...</div>;
+  }
+
+  if (error) {
+    return <div className="min-h-[calc(100vh-0px)] flex items-center justify-center">{error}</div>;
+  }
+
+  if (!user) {
     return <Navigate to="/login" replace state={{ from: location.pathname }} />;
   }
 
+  return children;
+}
+
+function RequireNoAuth({ children }: { children: ReactNode }) {
+  const { isReady, user } = useAuth();
+  if (!isReady) return <div className="min-h-[calc(100vh-0px)] flex items-center justify-center">Cargando...</div>;
+  if (user) return <Navigate to="/pdf-extract" replace />;
   return children;
 }
 
@@ -66,9 +46,16 @@ const AppShell = () => {
 
   return (
     <>
-      {showNavbar ? <Navbar authStorageKey={AUTH_STORAGE_KEY} /> : null}
+      {showNavbar ? <Navbar /> : null}
       <Routes>
-        <Route path="/login" element={<Login authStorageKey={AUTH_STORAGE_KEY} />} />
+        <Route
+          path="/login"
+          element={
+            <RequireNoAuth>
+              <Login />
+            </RequireNoAuth>
+          }
+        />
         <Route
           path="/"
           element={
@@ -112,9 +99,11 @@ const App = () => (
     <TooltipProvider>
       <Toaster />
       <Sonner />
-      <BrowserRouter>
-        <AppShell />
-      </BrowserRouter>
+      <AuthProvider>
+        <BrowserRouter>
+          <AppShell />
+        </BrowserRouter>
+      </AuthProvider>
     </TooltipProvider>
   </QueryClientProvider>
 );

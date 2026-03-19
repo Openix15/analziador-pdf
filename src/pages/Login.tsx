@@ -7,30 +7,9 @@ import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { useToast } from "@/hooks/use-toast";
 import { Loader2 } from "lucide-react";
+import { isSupabaseConfigured, supabase } from "@/lib/supabaseClient";
 
-type Props = {
-  authStorageKey: string;
-};
-
-type DemoUser = {
-  email: string;
-  password: string;
-};
-
-const DEMO_USERS: DemoUser[] = [
-  { email: "ana@openix.com.ar", password: "openix15" },
-  { email: "testing1@openix.com.ar", password: "Openix2026#T1X" },
-  { email: "testing2@openix.com.ar", password: "Openix2026#T2Y" },
-  { email: "testing3@openix.com.ar", password: "Openix2026#T3Z" },
-];
-
-function sleep(ms: number) {
-  return new Promise<void>((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
-
-export default function Login({ authStorageKey }: Props) {
+export default function Login() {
   const navigate = useNavigate();
   const location = useLocation();
   const { toast } = useToast();
@@ -48,32 +27,6 @@ export default function Login({ authStorageKey }: Props) {
   const isValidCandidate = useMemo(() => {
     return email.trim().length > 0 && password.length > 0;
   }, [email, password]);
-
-  useEffect(() => {
-    const existing = localStorage.getItem(authStorageKey);
-    if (existing) {
-      try {
-        const parsed: unknown = JSON.parse(existing);
-        const parsedEmail =
-          typeof parsed === "object" &&
-          parsed !== null &&
-          "email" in parsed &&
-          typeof (parsed as { email: unknown }).email === "string"
-            ? (parsed as { email: string }).email
-            : null;
-        const isAllowed =
-          typeof parsedEmail === "string" &&
-          DEMO_USERS.some((u) => u.email.toLowerCase() === parsedEmail.toLowerCase());
-        if (isAllowed) {
-          navigate("/pdf-extract", { replace: true });
-        } else {
-          localStorage.removeItem(authStorageKey);
-        }
-      } catch {
-        localStorage.removeItem(authStorageKey);
-      }
-    }
-  }, [authStorageKey, navigate]);
 
   useEffect(() => {
     return () => {
@@ -102,16 +55,23 @@ export default function Login({ authStorageKey }: Props) {
       });
     }, 220);
 
-    const baseDelay = 900;
-    const jitter = Math.floor(Math.random() * 700);
-    await sleep(baseDelay + jitter);
+    if (!isSupabaseConfigured) {
+      if (progressTimerRef.current !== null) {
+        window.clearInterval(progressTimerRef.current);
+        progressTimerRef.current = null;
+      }
+      setProgress(0);
+      setIsSubmitting(false);
+      toast({
+        title: "Supabase no está configurado",
+        description: "Define VITE_SUPABASE_URL y VITE_SUPABASE_ANON_KEY para poder iniciar sesión.",
+        variant: "destructive",
+      });
+      return;
+    }
 
-    const normalizedEmail = email.trim().toLowerCase();
-    const match = DEMO_USERS.find(
-      (u) => u.email.toLowerCase() === normalizedEmail && u.password === password,
-    );
-
-    if (!match) {
+    const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+    if (error) {
       if (progressTimerRef.current !== null) {
         window.clearInterval(progressTimerRef.current);
         progressTimerRef.current = null;
@@ -120,16 +80,11 @@ export default function Login({ authStorageKey }: Props) {
       setIsSubmitting(false);
       toast({
         title: "No se pudo iniciar sesión",
-        description: "Usuario o contraseña inválidos.",
+        description: error.message,
         variant: "destructive",
       });
       return;
     }
-
-    localStorage.setItem(
-      authStorageKey,
-      JSON.stringify({ email: match.email, issuedAt: Date.now() }),
-    );
 
     if (progressTimerRef.current !== null) {
       window.clearInterval(progressTimerRef.current);
@@ -139,7 +94,7 @@ export default function Login({ authStorageKey }: Props) {
 
     toast({
       title: "Sesión iniciada",
-      description: `Bienvenido ${match.email}`,
+      description: `Bienvenido ${email.trim()}`,
     });
 
     navigate(redirectTo, { replace: true });
