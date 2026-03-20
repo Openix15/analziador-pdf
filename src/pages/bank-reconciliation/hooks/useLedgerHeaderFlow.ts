@@ -53,6 +53,7 @@ export const useLedgerHeaderFlow = ({
   setLedgerRows: (rows: string[][]) => void;
   setStep: (step: number) => void;
 }) => {
+  const GEMINI_QUOTA_CONSUMED_EVENT = 'finanzas360:gemini-quota-consumed';
   const pendingManualDetection = useRef(false);
   const lastLedgerFingerprint = useRef<string | null>(null);
   const rawLedgerRowsRef = useRef<string[][] | null>(null);
@@ -61,6 +62,13 @@ export const useLedgerHeaderFlow = ({
     const trimmed = apiKey.trim();
     if (trimmed.length <= 10) return '***';
     return `${trimmed.slice(0, 4)}...${trimmed.slice(-4)}`;
+  };
+  const dispatchQuotaConsumed = () => {
+    window.dispatchEvent(
+      new CustomEvent(GEMINI_QUOTA_CONSUMED_EVENT, {
+        detail: { message: 'La cuota por hoy se ha consumido.' },
+      }),
+    );
   };
 
   const filterEmptyRows = (rows: string[][]) =>
@@ -244,6 +252,7 @@ ${sampleRows.join('\n')}`;
 
         let success = false;
         let lastError = '';
+        let stoppedEarly = false;
 
         // Intentamos cada API Key
         for (let apiKeyIndex = 0; apiKeyIndex < keysToTry.length; apiKeyIndex++) {
@@ -275,11 +284,18 @@ ${sampleRows.join('\n')}`;
               lastError.toLowerCase().includes('invalid') ||
               lastError.toLowerCase().includes('credit');
 
-            if (!isRetryableError) break;
+            if (!isRetryableError) {
+              stoppedEarly = true;
+              break;
+            }
           }
         }
 
         if (!success) {
+          if (!stoppedEarly) {
+            dispatchQuotaConsumed();
+            return;
+          }
           showError(lastError || 'Error al conectar con Gemini.');
           return;
         }

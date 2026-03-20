@@ -2,6 +2,15 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -20,6 +29,7 @@ const AI_PREFS_CHANGED_EVENT = 'pdf-structured-extractor:ai-preferences:changed'
 const CREDIT_LIMIT = 100;
 const AI_PROCESSED_PARTS_STORAGE_KEY = 'finanzas360:ai-processed-parts:v1';
 const AI_PROCESSED_PARTS_CHANGED_EVENT = 'finanzas360:ai-processed-parts-changed';
+const GEMINI_QUOTA_CONSUMED_EVENT = 'finanzas360:gemini-quota-consumed';
 
 type AiPrefs = {
   provider: AiProviderId;
@@ -62,6 +72,8 @@ const Navbar: React.FC = () => {
   const { user, profile, signOut } = useAuth();
   const email = profile?.email || user?.email || null;
   const [openSettings, setOpenSettings] = useState(false);
+  const [openQuotaDialog, setOpenQuotaDialog] = useState(false);
+  const [quotaMessage, setQuotaMessage] = useState('La cuota por hoy se ha consumido.');
   const [aiProcessedParts, setAiProcessedParts] = useState<number>(() => {
     try {
       const raw = localStorage.getItem(AI_PROCESSED_PARTS_STORAGE_KEY);
@@ -144,6 +156,17 @@ const Navbar: React.FC = () => {
     };
     window.addEventListener(AI_PROCESSED_PARTS_CHANGED_EVENT, refresh);
     return () => window.removeEventListener(AI_PROCESSED_PARTS_CHANGED_EVENT, refresh);
+  }, []);
+
+  useEffect(() => {
+    const handler = (event: Event) => {
+      const e = event as CustomEvent<{ message?: unknown }>;
+      const message = typeof e.detail?.message === 'string' ? e.detail.message : 'La cuota por hoy se ha consumido.';
+      setQuotaMessage(message);
+      setOpenQuotaDialog(true);
+    };
+    window.addEventListener(GEMINI_QUOTA_CONSUMED_EVENT, handler as EventListener);
+    return () => window.removeEventListener(GEMINI_QUOTA_CONSUMED_EVENT, handler as EventListener);
   }, []);
 
   const handleLogout = () => {
@@ -322,6 +345,24 @@ const Navbar: React.FC = () => {
           </div>
         </DialogContent>
       </Dialog>
+
+      <AlertDialog open={openQuotaDialog} onOpenChange={setOpenQuotaDialog}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Cuota consumida</AlertDialogTitle>
+            <AlertDialogDescription>{quotaMessage}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogAction
+              onClick={() => {
+                setOpenQuotaDialog(false);
+              }}
+            >
+              OK
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </nav>
   );
 };

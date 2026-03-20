@@ -31,12 +31,20 @@ export const useAiPdfVerification = ({
   localHeaders: string[];
   localRows: string[][];
 }) => {
+  const GEMINI_QUOTA_CONSUMED_EVENT = 'finanzas360:gemini-quota-consumed';
   const AI_PREFS_STORAGE_KEY = 'pdf-structured-extractor:ai-preferences:v1';
   const AI_PREFS_CHANGED_EVENT = 'pdf-structured-extractor:ai-preferences:changed';
   const maskApiKey = (apiKey: string) => {
     const trimmed = apiKey.trim();
     if (trimmed.length <= 10) return '***';
     return `${trimmed.slice(0, 4)}...${trimmed.slice(-4)}`;
+  };
+  const dispatchQuotaConsumed = () => {
+    window.dispatchEvent(
+      new CustomEvent(GEMINI_QUOTA_CONSUMED_EVENT, {
+        detail: { message: 'La cuota por hoy se ha consumido.' },
+      }),
+    );
   };
   const [isVerifying, setIsVerifying] = useState<boolean>(false);
   const [verifyError, setVerifyError] = useState<string>('');
@@ -418,6 +426,7 @@ export const useAiPdfVerification = ({
         let lastError = '';
         let lastDebugInfo = '';
         let success = false;
+        let stoppedEarly = false;
 
         // Intentamos cada API Key
         for (let apiKeyIndex = 0; apiKeyIndex < keysToTry.length; apiKeyIndex++) {
@@ -458,11 +467,16 @@ export const useAiPdfVerification = ({
             lastError.toLowerCase().includes('credit');
 
           if (!isRetryableError) {
+            stoppedEarly = true;
             break;
           }
         }
 
         if (!success) {
+          if (!stoppedEarly) {
+            dispatchQuotaConsumed();
+            return;
+          }
           setVerifyError(lastError || 'Error al detectar encabezado con Gemini');
           if (lastDebugInfo) {
             setVerifyDebugLog(lastDebugInfo);
@@ -798,6 +812,7 @@ export const useAiPdfVerification = ({
         let lastDebugInfo = '';
         let lastModel = DEFAULT_GEMINI_MODEL;
         let success = false;
+        let stoppedEarly = false;
 
         // Intentamos cada API Key
         for (let apiKeyIndex = 0; apiKeyIndex < keysToTry.length; apiKeyIndex++) {
@@ -869,6 +884,7 @@ export const useAiPdfVerification = ({
             lastError.toLowerCase().includes('credit');
 
           if (!isRetryableError) {
+            stoppedEarly = true;
             break;
           }
         }
@@ -887,6 +903,10 @@ export const useAiPdfVerification = ({
             totalParts: typeof totalParts === 'number' ? totalParts : null,
           });
           setAiAnalysisState('failed');
+          if (!stoppedEarly) {
+            dispatchQuotaConsumed();
+            return;
+          }
           setVerifyError(lastError || 'Error al analizar con Gemini');
           if (lastDebugInfo) {
             setVerifyDebugLog(lastDebugInfo);
