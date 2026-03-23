@@ -18,6 +18,7 @@ type Props = {
   onClearFile?: () => void;
   onUseAi?: () => void;
   onShowHistoryIa: () => void;
+  showHistoryIa?: boolean;
   onPause: () => void;
   onStop: () => void;
   onResume: () => void;
@@ -33,6 +34,21 @@ const formatDuration = (ms: number) => {
   return `${minutes}m ${seconds}s`;
 };
 
+const detectFileKind = (file: File | null): 'pdf' | 'excel' | null => {
+  if (!file) return null;
+  const name = file.name.toLowerCase();
+  if (name.endsWith('.pdf') || file.type === 'application/pdf') return 'pdf';
+  if (
+    name.endsWith('.xlsx') ||
+    name.endsWith('.xls') ||
+    file.type === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' ||
+    file.type === 'application/vnd.ms-excel'
+  ) {
+    return 'excel';
+  }
+  return null;
+};
+
 export const PdfLocalControls: React.FC<Props> = ({
   localProgress,
   localAnalysisState,
@@ -44,6 +60,7 @@ export const PdfLocalControls: React.FC<Props> = ({
   onClearFile,
   onUseAi,
   onShowHistoryIa,
+  showHistoryIa = true,
   onPause,
   onStop,
   onResume,
@@ -68,8 +85,14 @@ export const PdfLocalControls: React.FC<Props> = ({
       localAnalysisState === 'failed' ||
       localAnalysisState === 'completed');
 
+  const fileKind = detectFileKind(selectedFile);
+
   const dropzone = useDropzone({
-    accept: { 'application/pdf': ['.pdf'] },
+    accept: {
+      'application/pdf': ['.pdf'],
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'],
+      'application/vnd.ms-excel': ['.xls'],
+    },
     multiple: false,
     disabled: isProcessing,
     onDrop: (files) => {
@@ -94,7 +117,7 @@ export const PdfLocalControls: React.FC<Props> = ({
     <div className="border rounded-md p-3 grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-4">
       <div className="space-y-3">
         <div className="flex items-center justify-between gap-2">
-          <div className="font-medium">1. Subir PDF</div>
+          <div className="font-medium">1. Subir archivo</div>
           {/* {selectedFile ? (
             <Badge variant="secondary" className="rounded-full">
               {selectedFile.name}
@@ -112,9 +135,9 @@ export const PdfLocalControls: React.FC<Props> = ({
           <input {...dropzone.getInputProps()} />
           <UploadCloud className="mx-auto h-10 w-10 text-muted-foreground mb-2" />
           <div className="text-sm text-muted-foreground">
-            {dropzone.isDragActive ? 'Suelta el PDF aquí...' : 'Suelta tu PDF o haz clic para seleccionar'}
+            {dropzone.isDragActive ? 'Suelta el archivo aquí...' : 'Suelta tu PDF o Excel o haz clic para seleccionar'}
           </div>
-          <div className="text-xs text-muted-foreground mt-1">Recomendado: PDF con texto (no escaneado).</div>
+          <div className="text-xs text-muted-foreground mt-1">Formatos soportados: PDF, XLSX, XLS.</div>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
@@ -158,18 +181,30 @@ export const PdfLocalControls: React.FC<Props> = ({
       <div className="border rounded-lg p-4 space-y-3" data-tour="pdfextract-checks">
         <div className="font-semibold">Checks</div>
         <div className="space-y-2 text-sm">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-muted-foreground">PDF con texto</span>
-            <Badge variant={pdfMeta?.hasText === false ? 'destructive' : 'secondary'} className="rounded-full">
-              {hasTextLabel}
-            </Badge>
-          </div>
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-muted-foreground">Páginas estimadas</span>
-            <Badge variant="secondary" className="rounded-full">
-              {pagesLabel}
-            </Badge>
-          </div>
+          {fileKind === 'pdf' && (
+            <>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-muted-foreground">PDF con texto</span>
+                <Badge variant={pdfMeta?.hasText === false ? 'destructive' : 'secondary'} className="rounded-full">
+                  {hasTextLabel}
+                </Badge>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-muted-foreground">Páginas estimadas</span>
+                <Badge variant="secondary" className="rounded-full">
+                  {pagesLabel}
+                </Badge>
+              </div>
+            </>
+          )}
+          {fileKind === 'excel' && (
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-muted-foreground">Tipo</span>
+              <Badge variant="secondary" className="rounded-full">
+                Excel
+              </Badge>
+            </div>
+          )}
           <div className="flex items-center justify-between gap-2">
             <span className="text-muted-foreground">Tamaño</span>
             <Badge variant="secondary" className="rounded-full">
@@ -178,7 +213,7 @@ export const PdfLocalControls: React.FC<Props> = ({
           </div>
         </div>
 
-        {pdfMeta?.hasText === false && onUseAi ? (
+        {fileKind === 'pdf' && pdfMeta?.hasText === false && onUseAi ? (
           <div className="border rounded-md p-3 bg-muted/20 space-y-2">
             <div className="text-sm font-medium">Parece un PDF escaneado</div>
             <div className="text-xs text-muted-foreground">
@@ -190,11 +225,13 @@ export const PdfLocalControls: React.FC<Props> = ({
           </div>
         ) : null}
 
-        <div className="flex flex-wrap gap-2 justify-end">
-          <Button variant="outline" size="xs" onClick={onShowHistoryIa}>
-            Ver historial IA
-          </Button>
-        </div>
+        {showHistoryIa && (
+          <div className="flex flex-wrap gap-2 justify-end">
+            <Button variant="outline" size="xs" onClick={onShowHistoryIa}>
+              Ver historial IA
+            </Button>
+          </div>
+        )}
       </div>
     </div>
   );

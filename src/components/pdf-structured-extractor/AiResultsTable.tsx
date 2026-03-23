@@ -46,6 +46,7 @@ type Props = {
   onCancelEditCell: () => void;
   onStartEditCell: (rowIndex: number, colIndex: number) => void;
   showCsvExport?: boolean;
+  csvExportLabel?: string;
   showDescriptionFilter?: boolean;
   dateFilterPresentation?: DateFilterPresentation;
   showPagination?: boolean;
@@ -84,6 +85,7 @@ export const AiResultsTable: React.FC<Props> = ({
   onCancelEditCell,
   onStartEditCell,
   showCsvExport = true,
+  csvExportLabel,
   showDescriptionFilter = true,
   dateFilterPresentation = 'inline',
   showPagination = true,
@@ -446,7 +448,7 @@ export const AiResultsTable: React.FC<Props> = ({
                 onClick={onDownloadCsv}
                 disabled={aiHeaders.length === 0 || aiRows.length === 0}
               >
-                Exportar CSV IA
+                {csvExportLabel ?? 'Exportar CSV IA'}
               </Button>
             )}
           </div>

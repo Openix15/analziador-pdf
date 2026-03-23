@@ -13,6 +13,8 @@ type Props = {
   onDeleteHeaderField: (index: number) => void;
   onAddHeaderField: () => void;
   onConfirm: () => Promise<void>;
+  helperText?: string;
+  confirmLabel?: string;
 };
 
 export const AiHeaderCandidateEditor: React.FC<Props> = ({
@@ -24,10 +26,14 @@ export const AiHeaderCandidateEditor: React.FC<Props> = ({
   onDeleteHeaderField,
   onAddHeaderField,
   onConfirm,
+  helperText,
+  confirmLabel,
 }) => {
   return (
     <div className="space-y-2">
-      <div className="text-xs text-muted-foreground">Encabezado detectado por IA. Revísalo y confirma para continuar.</div>
+      <div className="text-xs text-muted-foreground">
+        {helperText ?? 'Encabezado detectado por IA. Revísalo y confirma para continuar.'}
+      </div>
       <div className="border rounded-md overflow-auto">
         <Table>
           <TableHeader>
@@ -73,7 +79,7 @@ export const AiHeaderCandidateEditor: React.FC<Props> = ({
           disabled={isAnalyzing || !selectedFile}
           data-tour="pdfextract-confirm-header"
         >
-          Confirmar encabezado y analizar movimientos
+          {confirmLabel ?? 'Confirmar encabezado y analizar movimientos'}
         </Button>
       </div>
     </div>

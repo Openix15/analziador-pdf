@@ -4,6 +4,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Loader2 } from 'lucide-react';
+import * as XLSX from 'xlsx';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
   AlertDialog,
@@ -31,11 +32,19 @@ import { useAiPdfVerification } from '@/hooks/useAiPdfVerification';
 import { useLocalPdfAnalysis } from '@/hooks/useLocalPdfAnalysis';
 import { loadPdfJs } from '@/lib/pdfStructuredExtractorUtils';
 import { getFileFingerprint, loadValidatorState, normalizeValidatorState, removeValidatorState } from '@/lib/ai-analysis-persistence/storage';
+import { useSimpleTable } from '@/pages/bank-reconciliation/hooks/useSimpleTable';
 import { dismissToast, showError, showLoading, showSuccess } from '@/utils/toast';
 
 const ADVANCED_AI_SETTINGS_STORAGE_KEY = 'pdf-structured-extractor:advanced-ai-settings:v1';
+const EXCEL_STEPS = [
+  { id: 1, label: 'Subir' },
+  { id: 2, label: 'Confirmar encabezados' },
+  { id: 3, label: 'Descargar' },
+];
 
-const PdfStructuredExtractor: React.FC = () => {
+const PdfStructuredExtractor: React.FC<{
+  onFileKindChange?: (kind: 'pdf' | 'excel' | null) => void;
+}> = ({ onFileKindChange }) => {
   const navigate = useNavigate();
   const [headers, setHeaders] = useState<string[]>([]);
   const [rows, setRows] = useState<string[][]>([]);
@@ -49,6 +58,11 @@ const PdfStructuredExtractor: React.FC = () => {
   const [validatorProgress, setValidatorProgress] = useState<{ validated: number; total: number } | null>(null);
   const [pdfMeta, setPdfMeta] = useState<{ pages: number | null; hasText: boolean | null; isChecking?: boolean } | null>(null);
   const [hasDownloaded, setHasDownloaded] = useState(false);
+  const [fileKind, setFileKind] = useState<'pdf' | 'excel' | null>(null);
+  const [isExcelParsing, setIsExcelParsing] = useState<boolean>(false);
+  const [excelHeaderCandidate, setExcelHeaderCandidate] = useState<string[] | null>(null);
+  const [excelHeaderDraft, setExcelHeaderDraft] = useState<string[] | null>(null);
+  const [excelDataRows, setExcelDataRows] = useState<string[][]>([]);
   const localToastIdRef = useRef<string | number | null>(null);
   const aiToastIdRef = useRef<string | number | null>(null);
   const prevAiAnalysisStateRef = useRef<typeof ai.aiAnalysisState>('idle');
@@ -127,8 +141,33 @@ const PdfStructuredExtractor: React.FC = () => {
       null;
     if (!completionKey) return;
     if (lastCompletionKeyRef.current === completionKey) return;
+
+    let hasSeen = false;
+    try {
+      const raw = localStorage.getItem('pdf-structured-extractor:completion-seen:v1') || '[]';
+      const set = JSON.parse(raw) as unknown;
+      if (Array.isArray(set)) {
+        hasSeen = set.includes(completionKey);
+      }
+    } catch {
+      hasSeen = false;
+    }
+    if (hasSeen) {
+      lastCompletionKeyRef.current = completionKey;
+      return;
+    }
+
     lastCompletionKeyRef.current = completionKey;
     setShowCompletionModal(true);
+    try {
+      const raw = localStorage.getItem('pdf-structured-extractor:completion-seen:v1') || '[]';
+      const set = JSON.parse(raw) as unknown;
+      const arr = Array.isArray(set) ? set : [];
+      arr.push(completionKey);
+      localStorage.setItem('pdf-structured-extractor:completion-seen:v1', JSON.stringify(arr.slice(-50)));
+    } catch {
+      // ignore
+    }
   }, [ai.aiAnalysisState, ai.aiHeaders.length, ai.aiRows.length, ai.currentAiLogId, selectedFile]);
 
   const syncScroll = () => {
@@ -139,6 +178,99 @@ const PdfStructuredExtractor: React.FC = () => {
     const targetMax = target.scrollHeight - target.clientHeight;
     const ratio = sourceMax > 0 ? source.scrollTop / sourceMax : 0;
     target.scrollTop = ratio * targetMax;
+  };
+
+  const detectKind = (file: File): 'pdf' | 'excel' | 'unknown' => {
+    const lower = file.name.toLowerCase();
+    if (lower.endsWith('.pdf') || file.type === 'application/pdf') return 'pdf';
+    if (
+      lower.endsWith('.xlsx') ||
+      lower.endsWith('.xls') ||
+      file.type === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' ||
+      file.type === 'application/vnd.ms-excel'
+    ) {
+      return 'excel';
+    }
+    return 'unknown';
+  };
+
+  const parseExcelForTable = async (file: File): Promise<{ header: string[]; rows: string[][] }> => {
+    const data = await file.arrayBuffer();
+    const workbook = XLSX.read(data, { type: 'array', cellDates: true });
+    const firstSheetName = workbook.SheetNames[0];
+    if (!firstSheetName) throw new Error('El Excel no tiene hojas');
+    const worksheet = workbook.Sheets[firstSheetName];
+    const rawRows = XLSX.utils.sheet_to_json(worksheet, { header: 1, raw: false, defval: '' }) as unknown[][];
+    const rows = rawRows.map(r => (Array.isArray(r) ? r.map(cell => String(cell ?? '').trim()) : []));
+    const trimmedRows = rows.filter(r => r.some(cell => (cell || '').trim() !== ''));
+    if (trimmedRows.length === 0) throw new Error('El Excel está vacío');
+
+    const keywords = ['fecha', 'date', 'concepto', 'descripcion', 'descripción', 'monto', 'amount', 'credito', 'crédito', 'debito', 'débito', 'saldo', 'balance'];
+    const maxScan = Math.min(trimmedRows.length, 25);
+    let headerIndex = -1;
+    for (let i = 0; i < maxScan; i++) {
+      const line = (trimmedRows[i] || []).join(' ').toLowerCase();
+      const matches = keywords.filter(k => line.includes(k)).length;
+      if (matches >= 2) {
+        headerIndex = i;
+        break;
+      }
+    }
+    if (headerIndex < 0) {
+      headerIndex = trimmedRows.findIndex(r => r.filter(c => (c || '').trim() !== '').length >= 2);
+    }
+    if (headerIndex < 0) throw new Error('No se pudo detectar el encabezado en el Excel');
+
+    const baseHeaderRow = trimmedRows[headerIndex] || [];
+    const header = baseHeaderRow.map((cell, idx) => (cell || '').trim() || `Columna ${idx + 1}`);
+    const dataRows = trimmedRows
+      .slice(headerIndex + 1)
+      .filter(r => r.some(cell => (cell || '').trim() !== ''))
+      .map(r => {
+        const next = header.map((_, idx) => String(r[idx] ?? '').trim());
+        return next;
+      });
+
+    if (header.length === 0) throw new Error('No se encontraron columnas en el encabezado del Excel');
+    return { header, rows: dataRows };
+  };
+
+  const updateExcelHeaderField = (index: number, value: string) => {
+    setExcelHeaderDraft(prev => {
+      if (!prev) return prev;
+      const next = [...prev];
+      next[index] = value;
+      return next;
+    });
+  };
+
+  const deleteExcelHeaderField = (index: number) => {
+    setExcelHeaderDraft(prev => {
+      if (!prev) return prev;
+      return prev.filter((_, i) => i !== index);
+    });
+    setExcelDataRows(prev => prev.map(row => row.filter((_, i) => i !== index)));
+  };
+
+  const addExcelHeaderField = () => {
+    setExcelHeaderDraft(prev => {
+      const base = prev || [];
+      return [...base, `Columna ${base.length + 1}`];
+    });
+    setExcelDataRows(prev => prev.map(row => [...row, '']));
+  };
+
+  const confirmExcelHeaders = async () => {
+    const draft = excelHeaderDraft || excelHeaderCandidate;
+    if (!draft || draft.length === 0) {
+      showError('No hay encabezados para confirmar');
+      return;
+    }
+    setHeaders(draft);
+    setRows(excelDataRows.map(r => draft.map((_, idx) => String(r[idx] ?? '').trim())));
+    setExcelHeaderCandidate(null);
+    setExcelHeaderDraft(null);
+    showSuccess('Encabezados confirmados');
   };
 
   const handleFile = async (file: File) => {
@@ -162,36 +294,71 @@ const PdfStructuredExtractor: React.FC = () => {
       setHasDownloaded(false);
       setFileName(file.name);
       setSelectedFile(file);
-      setPdfMeta({ pages: null, hasText: null, isChecking: true });
+      setExcelHeaderCandidate(null);
+      setExcelHeaderDraft(null);
+      setExcelDataRows([]);
+      setIsExcelParsing(false);
 
-      const url = URL.createObjectURL(file);
-      setPdfUrl(url);
+      const kind = detectKind(file);
+      const nextKind = kind === 'unknown' ? null : kind;
+      setFileKind(nextKind);
+      onFileKindChange?.(nextKind);
 
-      try {
-        const pdfjsLib = await loadPdfJs();
-        const data = await file.arrayBuffer();
-        const loadingTask = pdfjsLib.getDocument({ data });
-        const pdf = await loadingTask.promise;
-        const pages = typeof pdf?.numPages === 'number' ? pdf.numPages : null;
-        const page = await pdf.getPage(1);
-        const content = await page.getTextContent();
-        const items = Array.isArray((content as { items?: unknown }).items) ? ((content as { items: unknown[] }).items as unknown[]) : [];
-        const sampleText = items
-          .map((it) => (typeof it === 'object' && it && 'str' in it ? String((it as { str?: unknown }).str ?? '') : ''))
-          .join(' ')
-          .trim();
-        const hasText = sampleText.length >= 20;
-        setPdfMeta({ pages, hasText });
-      } catch (e: unknown) {
-        const msg = e instanceof Error ? e.message : 'Error al leer el PDF';
-        setPdfMeta({ pages: null, hasText: null });
-        if (/password|encrypted|protected/i.test(msg)) {
-          showError('PDF protegido. Intenta con otro archivo.');
+      if (kind === 'pdf') {
+        setPdfMeta({ pages: null, hasText: null, isChecking: true });
+
+        const url = URL.createObjectURL(file);
+        setPdfUrl(url);
+
+        try {
+          const pdfjsLib = await loadPdfJs();
+          const data = await file.arrayBuffer();
+          const loadingTask = pdfjsLib.getDocument({ data });
+          const pdf = await loadingTask.promise;
+          const pages = typeof pdf?.numPages === 'number' ? pdf.numPages : null;
+          const page = await pdf.getPage(1);
+          const content = await page.getTextContent();
+          const items = Array.isArray((content as { items?: unknown }).items) ? ((content as { items: unknown[] }).items as unknown[]) : [];
+          const sampleText = items
+            .map((it) => (typeof it === 'object' && it && 'str' in it ? String((it as { str?: unknown }).str ?? '') : ''))
+            .join(' ')
+            .trim();
+          const hasText = sampleText.length >= 20;
+          setPdfMeta({ pages, hasText });
+        } catch (e: unknown) {
+          const msg = e instanceof Error ? e.message : 'Error al leer el PDF';
+          setPdfMeta({ pages: null, hasText: null });
+          if (/password|encrypted|protected/i.test(msg)) {
+            showError('PDF protegido. Intenta con otro archivo.');
+          }
         }
+
+        await ai.handleFileSelected(file);
+        await startLocalAnalysis(file);
+        return;
       }
 
-      await ai.handleFileSelected(file);
-      await startLocalAnalysis(file);
+      setPdfUrl(null);
+      setPdfMeta(null);
+      stopLocalAnalysis();
+      ai.handleDiscardSavedAiAnalysis();
+
+      if (kind === 'excel') {
+        setIsExcelParsing(true);
+        try {
+          const parsed = await parseExcelForTable(file);
+          setExcelHeaderCandidate(parsed.header);
+          setExcelHeaderDraft(parsed.header);
+          setExcelDataRows(parsed.rows);
+          showSuccess(`Excel cargado: ${parsed.rows.length} filas, ${parsed.header.length} columnas`);
+        } finally {
+          setIsExcelParsing(false);
+        }
+        return;
+      }
+
+      showError('Formato no soportado. Usa PDF o Excel.');
+      onFileKindChange?.(null);
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : 'Error desconocido';
       ai.setVerifyError(msg);
@@ -227,6 +394,12 @@ const PdfStructuredExtractor: React.FC = () => {
     setRows([]);
     setPdfMeta(null);
     setHasDownloaded(false);
+    setFileKind(null);
+    onFileKindChange?.(null);
+    setIsExcelParsing(false);
+    setExcelHeaderCandidate(null);
+    setExcelHeaderDraft(null);
+    setExcelDataRows([]);
   };
 
   const aiResultsTableProps = {
@@ -346,19 +519,33 @@ const PdfStructuredExtractor: React.FC = () => {
 
   const extractorStep = !selectedFile
     ? 1
-    : !hasDetectedHeaders && !hasConfirmedHeaders && !hasAiAnalysisStarted && ai.aiHeaders.length === 0
-      ? 2
-      : !hasConfirmedHeaders
-        ? 3
-        : !isValidationDone
-          ? 4
-          : 5;
+    : fileKind === 'excel'
+      ? headers.length === 0
+        ? 2
+        : 3
+      : !hasDetectedHeaders && !hasConfirmedHeaders && !hasAiAnalysisStarted && ai.aiHeaders.length === 0
+        ? 2
+        : !hasConfirmedHeaders
+          ? 3
+          : !isValidationDone
+            ? 4
+            : 5;
+
+  const excelTable = useSimpleTable({
+    headers,
+    rows,
+    setHeaders,
+    setRows,
+    fileName,
+    pageSize: 25,
+    showFilters: true,
+  });
 
   return (
     <Card className="w-full">
       <CardHeader>
-        <ExtractorStepIndicator step={extractorStep} />
-        <CardTitle className="text-2xl font-bold">Extractor PDF Estructurado</CardTitle>
+        <ExtractorStepIndicator step={extractorStep} steps={fileKind === 'excel' ? EXCEL_STEPS : undefined} />
+        <CardTitle className="text-2xl font-bold">Extractor PDF/Excel Estructurado</CardTitle>
         <CardDescription>Detecta columnas y filas usando posiciones del texto.</CardDescription>
       </CardHeader>
       <CardContent>
@@ -370,6 +557,7 @@ const PdfStructuredExtractor: React.FC = () => {
             selectedFile={selectedFile}
             pdfMeta={pdfMeta}
             canDownloadCsv={headers.length > 0 && rows.length > 0}
+            showHistoryIa={fileKind !== 'excel'}
             onSelectFile={(file) => {
               void handleFile(file);
             }}
@@ -388,314 +576,420 @@ const PdfStructuredExtractor: React.FC = () => {
             onDownloadCsv={handleDownloadCSV}
           />
 
-          {ai.hydratedAiSession &&
-            !ai.isAnalyzing &&
-            (ai.hydratedAiSession.meta.status === 'stopped' || ai.hydratedAiSession.meta.status === 'failed') && (
-              <AiAnalysisResumeBanner
-                meta={ai.hydratedAiSession.meta}
-                selectedFileMatches={!!selectedFile && ai.matchesActiveFile(selectedFile)}
-                onResume={() => {
-                  void ai.handleResumeAiAnalysis();
-                }}
-                onDiscard={ai.handleDiscardSavedAiAnalysis}
-              />
-            )}
-
-          {ai.hydratedAiSession && !ai.isAnalyzing && ai.hydratedAiSession.meta.status === 'completed' && (
-            <div className="border rounded-md p-3 bg-muted/20 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="text-sm font-medium truncate">Análisis guardado</div>
-                  <div className="text-xs text-muted-foreground truncate">Archivo: {ai.hydratedAiSession.meta.file.name}</div>
+          {fileKind === 'excel' && selectedFile && (
+            <div className="border rounded-md p-3 space-y-3">
+              <div className="font-medium">2. Confirmar encabezados</div>
+              {isExcelParsing && (
+                <div className="flex items-center justify-center border rounded-md py-10">
+                  <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
                 </div>
-                <Badge variant="secondary" className="shrink-0">
-                  Completado
-                </Badge>
-              </div>
-              <div className="flex items-center justify-end gap-2">
-                <Button
-                  size="xs"
-                  variant="destructive"
-                  onClick={() => {
-                    ai.handleDiscardSavedAiAnalysis();
-                    if (validatorFingerprint) {
-                      removeValidatorState(validatorFingerprint);
-                      setValidatorProgress(validatorTotalPages > 0 ? { validated: 0, total: validatorTotalPages } : null);
-                    }
-                  }}
-                >
-                  Descartar análisis guardado
-                </Button>
-              </div>
+              )}
+              {!isExcelParsing && excelHeaderDraft && (
+                <AiHeaderCandidateEditor
+                  headerCandidate={excelHeaderDraft}
+                  headerDraft={excelHeaderDraft}
+                  isAnalyzing={isExcelParsing}
+                  selectedFile={selectedFile}
+                  onUpdateHeaderField={updateExcelHeaderField}
+                  onDeleteHeaderField={deleteExcelHeaderField}
+                  onAddHeaderField={addExcelHeaderField}
+                  onConfirm={confirmExcelHeaders}
+                  helperText="Encabezado detectado en el Excel. Revísalo y confirma para continuar."
+                  confirmLabel="Confirmar encabezado"
+                />
+              )}
+              {!isExcelParsing && !excelHeaderDraft && excelHeaderCandidate && headers.length === 0 && (
+                <AiHeaderCandidateEditor
+                  headerCandidate={excelHeaderCandidate}
+                  headerDraft={excelHeaderDraft}
+                  isAnalyzing={isExcelParsing}
+                  selectedFile={selectedFile}
+                  onUpdateHeaderField={updateExcelHeaderField}
+                  onDeleteHeaderField={deleteExcelHeaderField}
+                  onAddHeaderField={addExcelHeaderField}
+                  onConfirm={confirmExcelHeaders}
+                  helperText="Encabezado detectado en el Excel. Revísalo y confirma para continuar."
+                  confirmLabel="Confirmar encabezado"
+                />
+              )}
+              {!isExcelParsing && headers.length > 0 && !excelHeaderDraft && (
+                <div className="flex items-center justify-start">
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    data-tour="excel-reconfirm-headers"
+                    onClick={() => {
+                      setExcelHeaderCandidate(headers);
+                      setExcelHeaderDraft(headers);
+                    }}
+                  >
+                    Volver a Confirmar encabezados
+                  </Button>
+                </div>
+              )}
             </div>
           )}
 
-          <div className="border rounded-md p-3 space-y-3">
-            <AiVerificationHeaderBar
-              onOpenAdvancedSettings={() => setShowAdvancedSettings(true)}
-              showTitle={!ai.confirmedHeaders}
-            />
-            {/* <div className="text-xs text-muted-foreground">
-              Proveedor: {ai.selectedProvider === 'gemini' ? 'Gemini' : 'Kimi'} · Modelo: {ai.effectiveModelName}
-            </div> */}
-            <AdvancedAiSettingsDialog
-              open={showAdvancedSettings}
-              onOpenChange={setShowAdvancedSettings}
-              settings={{
-                temperature: ai.temperature,
-                topP: typeof ai.topP === 'number' ? ai.topP : 1,
-                stream: ai.stream,
-              }}
-              onSave={(next) => {
-                try {
-                  localStorage.setItem(ADVANCED_AI_SETTINGS_STORAGE_KEY, JSON.stringify(next));
-                } catch {
-                  return;
-                }
-                ai.setTemperature(next.temperature);
-                ai.setTopP(next.topP);
-                ai.setStream(next.stream);
-                showSuccess('Configuración avanzada guardada');
-              }}
-            />
-              <div className="mt-4 flex flex-col gap-2">
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="secondary"
-                  size="xs"
-                  onClick={ai.handleAnalyzeWithAI}
-                  disabled={!selectedFile || ai.isAnalyzing}
-                  data-tour="pdfextract-ai-run"
-                >
-                  {ai.isAnalyzing
-                    ? 'Analizando...'
-                  : ai.confirmedHeaders
-                    ? 'Analizar movimientos con IA'
-                    : 'Detectar encabezado con IA'}
-                </Button>
-                {hasDetectedRecords && (
-                  <Button
-                    variant="outline"
-                    size="xs"
-                    onClick={() => setShowValidatorModal(true)}
-                    disabled={ai.aiHeaders.length === 0}
-                    data-tour="pdfextract-open-validator"
-                  >
-                    Validador
-                  </Button>
-                )}
-                {hasDetectedRecords && validatorProgress && ai.aiHeaders.length > 0 && (
-                  <Badge
-                    variant={isValidationComplete ? 'secondary' : 'outline'}
-                    className="text-xs font-medium px-2.5 py-1 rounded-full flex items-center gap-2"
-                    data-tour="pdfextract-validation-progress"
-                  >
-                    <span className={`h-2 w-2 rounded-full ${isValidationComplete ? 'bg-green-500' : 'bg-amber-500'}`} />
-                    <span>
-                      Validación: {validatorProgress.validated}/{validatorProgress.total || 1}
-                    </span>
+          {fileKind === 'excel' && headers.length > 0 && rows.length > 0 && (
+            <div className="space-y-3" data-tour="pdfextract-results">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge variant="secondary" className="rounded-full">
+                    Filas: {rows.length}
                   </Badge>
-                )}
+                  <Badge variant="secondary" className="rounded-full">
+                    Columnas: {headers.length}
+                  </Badge>
+                </div>
               </div>
-
-              {ai.headerCandidate && !ai.confirmedHeaders && (
-                <div className="grid gap-4 lg:grid-cols-[1fr_280px]">
-                  <div className="border rounded-md p-3">
-                    <div className="font-medium">3. Confirmar encabezados</div>
-                    {/* <div className="font-semibold mb-2">Encabezados detectados</div> */}
-                    <AiHeaderCandidateEditor
-                      headerCandidate={ai.headerCandidate}
-                      headerDraft={ai.headerDraft}
-                      isAnalyzing={ai.isAnalyzing}
-                      selectedFile={selectedFile}
-                      onUpdateHeaderField={ai.updateHeaderField}
-                      onDeleteHeaderField={ai.deleteHeaderField}
-                      onAddHeaderField={ai.addHeaderField}
-                      onConfirm={ai.confirmHeaderDraftAndAnalyze}
-                    />
-                  </div>
-                  <div className="border rounded-md p-3 bg-muted/20 space-y-2">
-                    <div className="font-semibold">Sugerencias</div>
-                    <div className="text-sm text-muted-foreground">
-                      Detectamos {ai.headerDraft?.length ?? ai.headerCandidate.length} columnas.
-                    </div>
-                    <div className="text-sm">
-                      Recomendación: <span className="font-medium">Fecha</span> ·{' '}
-                      <span className="font-medium">Descripción</span> · <span className="font-medium">Débito</span> ·{' '}
-                      <span className="font-medium">Crédito</span> · <span className="font-medium">Saldo</span>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {shouldShowProgressControls && (
-                <div className="sticky top-3 z-10 bg-background/80 backdrop-blur border rounded-md p-3">
-                  <AiProgressControls
-                    hasTotalParts={hasTotalParts}
-                    displayProcessedParts={displayProcessedParts}
-                    displayTotalParts={
-                      typeof displayTotalParts === 'number' && displayTotalParts > 0
-                        ? displayTotalParts
-                        : Math.max(displayProcessedParts, 1)
-                    }
-                    isAnalyzing={ai.isAnalyzing}
-                    aiAnalysisState={ai.aiAnalysisState}
-                    canRestart={canRestart}
-                    canViewDetail={!!ai.currentAiLogId}
-                    onStop={ai.handleStopAiAnalysis}
-                    onResume={ai.handleResumeAiAnalysis}
-                    onRestart={ai.handleRestartAiAnalysis}
-                    onCancel={ai.handleCancelAiAnalysis}
-                    onViewDetail={ai.handleViewCurrentAiLogDetail}
-                  />
-                </div>
-              )}
+              <AiResultsTable
+                aiHeaders={excelTable.aiHeaders}
+                aiRows={excelTable.aiRows}
+                hasActiveFilters={excelTable.hasActiveFilters}
+                isFilterPending={excelTable.isFilterPending}
+                visibleRowIndices={excelTable.visibleRowIndices}
+                descriptionFilter={excelTable.descriptionFilter}
+                descriptionColIndex={excelTable.descriptionColIndex}
+                onChangeDescriptionFilter={excelTable.onChangeDescriptionFilter}
+                onClearFilters={excelTable.onClearFilters}
+                dateColIndex={excelTable.dateColIndex}
+                dateOptions={excelTable.dateOptions}
+                selectedDatesSet={excelTable.selectedDatesSet}
+                normalizedQuery={excelTable.normalizedQuery}
+                onToggleDateSelection={excelTable.onToggleDateSelection}
+                missingSelectedDatesCount={excelTable.missingSelectedDatesCount}
+                invalidRows={excelTable.invalidRows}
+                safeCurrentPage={excelTable.safeCurrentPage}
+                totalPages={excelTable.totalPages}
+                onPrevPage={excelTable.onPrevPage}
+                onNextPage={excelTable.onNextPage}
+                dateFilterPresentation="popover"
+                onDownloadCsv={() => {
+                  setHasDownloaded(true);
+                  excelTable.onDownloadCsv();
+                }}
+                onRequestDeleteColumn={excelTable.onRequestDeleteColumn}
+                onAddRowAfter={excelTable.onAddRowAfter}
+                onDeleteRow={excelTable.onDeleteRow}
+                editingCell={excelTable.editingCell}
+                onChangeEditingValue={excelTable.onChangeEditingValue}
+                onSaveEditCell={excelTable.onSaveEditCell}
+                onCancelEditCell={excelTable.onCancelEditCell}
+                onStartEditCell={excelTable.onStartEditCell}
+                csvExportLabel="Exportar CSV"
+              />
             </div>
+          )}
 
-            {ai.verifyMessage && <div className="text-sm text-green-600">{ai.verifyMessage}</div>}
-            {ai.verifyError && <div className="text-sm text-destructive">{ai.verifyError}</div>}
-            {ai.verifyDebugLog && (
-              <div className="mt-2 text-xs bg-muted font-mono p-2 rounded max-h-40 overflow-auto whitespace-pre-wrap">
-                {ai.verifyDebugLog}
-              </div>
-            )}
-
-            <AiLogsDialog
-              open={ai.showHistoryIa}
-              onOpenChange={ai.setShowHistoryIa}
-              aiLogs={ai.aiLogs}
-              analysisRuns={analysisRuns}
-              currentRunId={currentRunId}
-              focusAiLogId={ai.focusAiLogId}
-            />
-
-            <PdfValidatorDialog
-              open={showValidatorModal}
-              onOpenChange={setShowValidatorModal}
-              pdfUrl={pdfUrl}
-              fileFingerprint={validatorFingerprint}
-              aiTableProps={validatorAiResultsTableProps}
-              onSetCurrentPage={ai.setCurrentPage}
-              pdfScrollRef={pdfScrollRef}
-              aiScrollRef={aiScrollRef}
-              onPdfScroll={syncScroll}
-            />
-
-            <Dialog open={showCompletionModal} onOpenChange={setShowCompletionModal}>
-              <DialogContent className="max-w-lg">
-                <DialogHeader>
-                  <DialogTitle>Proceso completado</DialogTitle>
-                  <DialogDescription>
-                    Se generó la tabla con IA. Puedes validar el resultado o exportarlo.
-                  </DialogDescription>
-                </DialogHeader>
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="border rounded-md p-3">
-                    <div className="text-xs text-muted-foreground">Archivo</div>
-                    <div className="text-sm font-medium truncate">{selectedFile?.name || fileName || '—'}</div>
-                  </div>
-                  <div className="border rounded-md p-3">
-                    <div className="text-xs text-muted-foreground">Modelo</div>
-                    <div className="text-sm font-medium truncate">gemini-2.5-flash</div>
-                  </div>
-                  <div className="border rounded-md p-3">
-                    <div className="text-xs text-muted-foreground">Filas</div>
-                    <div className="text-sm font-medium">{ai.aiRows.length}</div>
-                  </div>
-                  <div className="border rounded-md p-3">
-                    <div className="text-xs text-muted-foreground">Columnas</div>
-                    <div className="text-sm font-medium">{ai.aiHeaders.length}</div>
-                  </div>
-                  <div className="border rounded-md p-3 col-span-2">
-                    <div className="text-xs text-muted-foreground">Montos inválidos</div>
-                    <div className="text-sm font-medium">{ai.invalidRows.length}</div>
-                  </div>
-                </div>
-                <DialogFooter>
-                  <Button
-                    type="button"
-                    size="xs"
-                    variant="outline"
-                    onClick={() => {
-                      setShowCompletionModal(false);
-                      setShowValidatorModal(true);
+          {fileKind !== 'excel' && (
+            <>
+              {ai.hydratedAiSession &&
+                !ai.isAnalyzing &&
+                (ai.hydratedAiSession.meta.status === 'stopped' || ai.hydratedAiSession.meta.status === 'failed') && (
+                  <AiAnalysisResumeBanner
+                    meta={ai.hydratedAiSession.meta}
+                    selectedFileMatches={!!selectedFile && ai.matchesActiveFile(selectedFile)}
+                    onResume={() => {
+                      void ai.handleResumeAiAnalysis();
                     }}
-                    disabled={ai.aiHeaders.length === 0}
-                  >
-                    Ir al Validador
-                  </Button>
-                  <Button
-                    type="button"
-                    size="xs"
-                    onClick={() => {
-                      setHasDownloaded(true);
-                      ai.handleDownloadAiCSV();
-                    }}
-                    disabled={ai.aiHeaders.length === 0 || ai.aiRows.length === 0}
-                  >
-                    Exportar CSV IA
-                  </Button>
-                </DialogFooter>
-              </DialogContent>
-            </Dialog>
+                    onDiscard={ai.handleDiscardSavedAiAnalysis}
+                  />
+                )}
 
-            {showAiSpinnerCentered && (
-              <div className="flex items-center justify-center border rounded-md py-14">
-                <Loader2 className="h-10 w-10 animate-spin text-muted-foreground" />
-              </div>
-            )}
-            
-            {!showAiSpinnerCentered && ai.aiHeaders.length > 0 && (
-              <div className="space-y-3" data-tour="pdfextract-results">
-                <div className="font-medium"></div>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Badge variant="secondary" className="rounded-full">
-                      Filas: {ai.aiRows.length}
-                    </Badge>
-                    <Badge variant={ai.invalidRows.length > 0 ? 'destructive' : 'secondary'} className="rounded-full">
-                      Montos inválidos: {ai.invalidRows.length}
+              {ai.hydratedAiSession && !ai.isAnalyzing && ai.hydratedAiSession.meta.status === 'completed' && (
+                <div className="border rounded-md p-3 bg-muted/20 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-sm font-medium truncate">Análisis guardado</div>
+                      <div className="text-xs text-muted-foreground truncate">Archivo: {ai.hydratedAiSession.meta.file.name}</div>
+                    </div>
+                    <Badge variant="secondary" className="shrink-0">
+                      Completado
                     </Badge>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center justify-end gap-2">
                     <Button
-                      type="button"
-                      variant="outline"
                       size="xs"
-                      onClick={() => navigate('/conciliacion-bancaria')}
-                      data-tour="pdfextract-go-recon"
-                      disabled={ai.aiAnalysisState !== 'completed' || ai.aiRows.length === 0}
+                      variant="destructive"
+                      onClick={() => {
+                        ai.handleDiscardSavedAiAnalysis();
+                        if (validatorFingerprint) {
+                          removeValidatorState(validatorFingerprint);
+                          setValidatorProgress(validatorTotalPages > 0 ? { validated: 0, total: validatorTotalPages } : null);
+                        }
+                      }}
                     >
-                      Ir a conciliación
+                      Descartar análisis guardado
                     </Button>
                   </div>
                 </div>
-                <AiResultsTable {...aiResultsTableProps} />
-              </div>
-            )}
+              )}
 
-            <AlertDialog
-              open={ai.showDeleteColumnModal}
-              onOpenChange={(open) => {
-                if (!open) ai.cancelDeleteColumn();
-              }}
-            >
-              <AlertDialogContent>
-                <AlertDialogHeader>
-                  <AlertDialogTitle>Eliminar columna</AlertDialogTitle>
-                  <AlertDialogDescription>
-                    Esta acción eliminará la columna seleccionada y todos sus valores de la tabla de IA.
-                  </AlertDialogDescription>
-                </AlertDialogHeader>
-                <AlertDialogFooter>
-                  <AlertDialogCancel onClick={ai.cancelDeleteColumn}>Cancelar</AlertDialogCancel>
-                  <AlertDialogAction className="bg-red-600 hover:bg-red-700" onClick={ai.confirmDeleteColumn}>
-                    Eliminar
-                  </AlertDialogAction>
-                </AlertDialogFooter>
-              </AlertDialogContent>
-            </AlertDialog>
-          </div>
+              <div className="border rounded-md p-3 space-y-3">
+                <AiVerificationHeaderBar
+                  onOpenAdvancedSettings={() => setShowAdvancedSettings(true)}
+                  showTitle={!ai.confirmedHeaders}
+                />
+                <AdvancedAiSettingsDialog
+                  open={showAdvancedSettings}
+                  onOpenChange={setShowAdvancedSettings}
+                  settings={{
+                    temperature: ai.temperature,
+                    topP: typeof ai.topP === 'number' ? ai.topP : 1,
+                    stream: ai.stream,
+                  }}
+                  onSave={(next) => {
+                    try {
+                      localStorage.setItem(ADVANCED_AI_SETTINGS_STORAGE_KEY, JSON.stringify(next));
+                    } catch {
+                      return;
+                    }
+                    ai.setTemperature(next.temperature);
+                    ai.setTopP(next.topP);
+                    ai.setStream(next.stream);
+                    showSuccess('Configuración avanzada guardada');
+                  }}
+                />
+                <div className="mt-4 flex flex-col gap-2">
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="secondary"
+                      size="xs"
+                      onClick={ai.handleAnalyzeWithAI}
+                      disabled={!selectedFile || ai.isAnalyzing}
+                      data-tour="pdfextract-ai-run"
+                    >
+                      {ai.isAnalyzing
+                        ? 'Analizando...'
+                        : ai.confirmedHeaders
+                          ? 'Analizar movimientos con IA'
+                          : 'Detectar encabezado con IA'}
+                    </Button>
+                    {hasDetectedRecords && (
+                      <Button
+                        variant="outline"
+                        size="xs"
+                        onClick={() => setShowValidatorModal(true)}
+                        disabled={ai.aiHeaders.length === 0}
+                        data-tour="pdfextract-open-validator"
+                      >
+                        Validador
+                      </Button>
+                    )}
+                    {hasDetectedRecords && validatorProgress && ai.aiHeaders.length > 0 && (
+                      <Badge
+                        variant={isValidationComplete ? 'secondary' : 'outline'}
+                        className="text-xs font-medium px-2.5 py-1 rounded-full flex items-center gap-2"
+                        data-tour="pdfextract-validation-progress"
+                      >
+                        <span className={`h-2 w-2 rounded-full ${isValidationComplete ? 'bg-green-500' : 'bg-amber-500'}`} />
+                        <span>
+                          Validación: {validatorProgress.validated}/{validatorProgress.total || 1}
+                        </span>
+                      </Badge>
+                    )}
+                  </div>
+
+                  {ai.headerCandidate && !ai.confirmedHeaders && (
+                    <div className="grid gap-4 lg:grid-cols-[1fr_280px]">
+                      <div className="border rounded-md p-3">
+                        <div className="font-medium">3. Confirmar encabezados</div>
+                        <AiHeaderCandidateEditor
+                          headerCandidate={ai.headerCandidate}
+                          headerDraft={ai.headerDraft}
+                          isAnalyzing={ai.isAnalyzing}
+                          selectedFile={selectedFile}
+                          onUpdateHeaderField={ai.updateHeaderField}
+                          onDeleteHeaderField={ai.deleteHeaderField}
+                          onAddHeaderField={ai.addHeaderField}
+                          onConfirm={ai.confirmHeaderDraftAndAnalyze}
+                        />
+                      </div>
+                      <div className="border rounded-md p-3 bg-muted/20 space-y-2">
+                        <div className="font-semibold">Sugerencias</div>
+                        <div className="text-sm text-muted-foreground">
+                          Detectamos {ai.headerDraft?.length ?? ai.headerCandidate.length} columnas.
+                        </div>
+                        <div className="text-sm">
+                          Recomendación: <span className="font-medium">Fecha</span> ·{' '}
+                          <span className="font-medium">Descripción</span> · <span className="font-medium">Débito</span> ·{' '}
+                          <span className="font-medium">Crédito</span> · <span className="font-medium">Saldo</span>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {shouldShowProgressControls && (
+                    <div className="sticky top-3 z-10 bg-background/80 backdrop-blur border rounded-md p-3">
+                      <AiProgressControls
+                        hasTotalParts={hasTotalParts}
+                        displayProcessedParts={displayProcessedParts}
+                        displayTotalParts={
+                          typeof displayTotalParts === 'number' && displayTotalParts > 0
+                            ? displayTotalParts
+                            : Math.max(displayProcessedParts, 1)
+                        }
+                        isAnalyzing={ai.isAnalyzing}
+                        aiAnalysisState={ai.aiAnalysisState}
+                        canRestart={canRestart}
+                        canViewDetail={!!ai.currentAiLogId}
+                        onStop={ai.handleStopAiAnalysis}
+                        onResume={ai.handleResumeAiAnalysis}
+                        onRestart={ai.handleRestartAiAnalysis}
+                        onCancel={ai.handleCancelAiAnalysis}
+                        onViewDetail={ai.handleViewCurrentAiLogDetail}
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {ai.verifyMessage && <div className="text-sm text-green-600">{ai.verifyMessage}</div>}
+                {ai.verifyError && <div className="text-sm text-destructive">{ai.verifyError}</div>}
+                {ai.verifyDebugLog && (
+                  <div className="mt-2 text-xs bg-muted font-mono p-2 rounded max-h-40 overflow-auto whitespace-pre-wrap">
+                    {ai.verifyDebugLog}
+                  </div>
+                )}
+
+                <AiLogsDialog
+                  open={ai.showHistoryIa}
+                  onOpenChange={ai.setShowHistoryIa}
+                  aiLogs={ai.aiLogs}
+                  analysisRuns={analysisRuns}
+                  currentRunId={currentRunId}
+                  focusAiLogId={ai.focusAiLogId}
+                />
+
+                <PdfValidatorDialog
+                  open={showValidatorModal}
+                  onOpenChange={setShowValidatorModal}
+                  pdfUrl={pdfUrl}
+                  fileFingerprint={validatorFingerprint}
+                  aiTableProps={validatorAiResultsTableProps}
+                  onSetCurrentPage={ai.setCurrentPage}
+                  pdfScrollRef={pdfScrollRef}
+                  aiScrollRef={aiScrollRef}
+                  onPdfScroll={syncScroll}
+                />
+
+                <Dialog open={showCompletionModal} onOpenChange={setShowCompletionModal}>
+                  <DialogContent className="max-w-lg">
+                    <DialogHeader>
+                      <DialogTitle>Proceso completado</DialogTitle>
+                      <DialogDescription>
+                        Se generó la tabla con IA. Puedes validar el resultado o exportarlo.
+                      </DialogDescription>
+                    </DialogHeader>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="border rounded-md p-3">
+                        <div className="text-xs text-muted-foreground">Archivo</div>
+                        <div className="text-sm font-medium truncate">{selectedFile?.name || fileName || '—'}</div>
+                      </div>
+                      <div className="border rounded-md p-3">
+                        <div className="text-xs text-muted-foreground">Modelo</div>
+                        <div className="text-sm font-medium truncate">gemini-2.5-flash</div>
+                      </div>
+                      <div className="border rounded-md p-3">
+                        <div className="text-xs text-muted-foreground">Filas</div>
+                        <div className="text-sm font-medium">{ai.aiRows.length}</div>
+                      </div>
+                      <div className="border rounded-md p-3">
+                        <div className="text-xs text-muted-foreground">Columnas</div>
+                        <div className="text-sm font-medium">{ai.aiHeaders.length}</div>
+                      </div>
+                      <div className="border rounded-md p-3 col-span-2">
+                        <div className="text-xs text-muted-foreground">Montos inválidos</div>
+                        <div className="text-sm font-medium">{ai.invalidRows.length}</div>
+                      </div>
+                    </div>
+                    <DialogFooter>
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="outline"
+                        onClick={() => {
+                          setShowCompletionModal(false);
+                          setShowValidatorModal(true);
+                        }}
+                        disabled={ai.aiHeaders.length === 0}
+                      >
+                        Ir al Validador
+                      </Button>
+                      <Button
+                        type="button"
+                        size="xs"
+                        onClick={() => {
+                          setHasDownloaded(true);
+                          ai.handleDownloadAiCSV();
+                        }}
+                        disabled={ai.aiHeaders.length === 0 || ai.aiRows.length === 0}
+                      >
+                        Exportar CSV IA
+                      </Button>
+                    </DialogFooter>
+                  </DialogContent>
+                </Dialog>
+
+                {showAiSpinnerCentered && (
+                  <div className="flex items-center justify-center border rounded-md py-14">
+                    <Loader2 className="h-10 w-10 animate-spin text-muted-foreground" />
+                  </div>
+                )}
+
+                {!showAiSpinnerCentered && ai.aiHeaders.length > 0 && (
+                  <div className="space-y-3" data-tour="pdfextract-results">
+                    <div className="font-medium"></div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge variant="secondary" className="rounded-full">
+                          Filas: {ai.aiRows.length}
+                        </Badge>
+                        <Badge variant={ai.invalidRows.length > 0 ? 'destructive' : 'secondary'} className="rounded-full">
+                          Montos inválidos: {ai.invalidRows.length}
+                        </Badge>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="xs"
+                          onClick={() => navigate('/conciliacion-bancaria')}
+                          data-tour="pdfextract-go-recon"
+                          disabled={ai.aiAnalysisState !== 'completed' || ai.aiRows.length === 0}
+                        >
+                          Ir a conciliación
+                        </Button>
+                      </div>
+                    </div>
+                    <AiResultsTable {...aiResultsTableProps} />
+                  </div>
+                )}
+
+                <AlertDialog
+                  open={ai.showDeleteColumnModal}
+                  onOpenChange={(open) => {
+                    if (!open) ai.cancelDeleteColumn();
+                  }}
+                >
+                  <AlertDialogContent>
+                    <AlertDialogHeader>
+                      <AlertDialogTitle>Eliminar columna</AlertDialogTitle>
+                      <AlertDialogDescription>
+                        Esta acción eliminará la columna seleccionada y todos sus valores de la tabla de IA.
+                      </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                      <AlertDialogCancel onClick={ai.cancelDeleteColumn}>Cancelar</AlertDialogCancel>
+                      <AlertDialogAction className="bg-red-600 hover:bg-red-700" onClick={ai.confirmDeleteColumn}>
+                        Eliminar
+                      </AlertDialogAction>
+                    </AlertDialogFooter>
+                  </AlertDialogContent>
+                </AlertDialog>
+              </div>
+            </>
+          )}
         </div>
       </CardContent>
     </Card>

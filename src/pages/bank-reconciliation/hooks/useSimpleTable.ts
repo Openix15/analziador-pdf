@@ -6,13 +6,17 @@ import { normalizeText } from '../utils/textUtils';
 export const useSimpleTable = ({
   headers,
   rows,
+  setHeaders,
   setRows,
+  fileName,
   pageSize = 25,
   showFilters = true,
 }: {
   headers: string[];
   rows: string[][];
+  setHeaders?: React.Dispatch<React.SetStateAction<string[]>>;
   setRows: React.Dispatch<React.SetStateAction<string[][]>>;
+  fileName?: string;
   pageSize?: number;
   showFilters?: boolean;
 }) => {
@@ -157,7 +161,7 @@ export const useSimpleTable = ({
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'tabla.csv';
+      a.download = (fileName ? fileName.replace(/\.(xlsx|xls|csv|pdf)$/i, '') : 'tabla') + '.csv';
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -165,6 +169,7 @@ export const useSimpleTable = ({
     },
     onRequestDeleteColumn: (index: number) => {
       if (!window.confirm('¿Eliminar esta columna?')) return;
+      if (setHeaders) setHeaders(prev => prev.filter((_, idx) => idx !== index));
       setRows(prev => prev.map(row => row.filter((_, idx) => idx !== index)));
     },
     onAddRowAfter: addRowAfter,

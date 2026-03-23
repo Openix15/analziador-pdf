@@ -247,7 +247,7 @@ const Navbar: React.FC = () => {
               value="pdf"
               className="data-[state=active]:bg-primary-foreground data-[state=active]:text-primary"
             >
-              PDF Extractor
+              Extractor
             </TabsTrigger>
             <TabsTrigger
               value="reconciliation"
